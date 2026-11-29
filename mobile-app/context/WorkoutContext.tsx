@@ -2,7 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { useAuth } from "@/context/AuthContext";
-import { WORKOUTS, type ExerciseVariationPlan, type WorkoutPlan } from "@/data/workouts";
+import { WORKOUTS, type ExerciseImage, type ExerciseVariationPlan, type WorkoutPlan } from "@/data/workouts";
 import { submitWorkoutSession } from "@/services/executionService";
 
 const STORAGE_KEY = "@treino-system/active-session";
@@ -50,6 +50,8 @@ export type SessionExercise = {
   note?: string;
   videoUrl?: string | null;
   videoTitle?: string | null;
+  images?: ExerciseImage[];
+  steps?: string[];
   prescriptionMissingFields?: Array<"series" | "reps" | "load" | "rir" | "rest">;
   variations: ExerciseVariationPlan[];
   selectedVariationId: string | null;
@@ -258,9 +260,11 @@ function mergeSessionVideoMetadata(session: ActiveSession | null, workouts: Work
   const exercises = session.exercises.map(exercise => {
     const latest = latestByExercise.get(exercise.id);
     if (!latest || ((latest.videoUrl ?? null) === (exercise.videoUrl ?? null)
-      && (latest.videoTitle ?? null) === (exercise.videoTitle ?? null))) return exercise;
+      && (latest.videoTitle ?? null) === (exercise.videoTitle ?? null)
+      && JSON.stringify(latest.images ?? []) === JSON.stringify(exercise.images ?? [])
+      && JSON.stringify(latest.steps ?? []) === JSON.stringify(exercise.steps ?? []))) return exercise;
     changed = true;
-    return { ...exercise, videoUrl: latest.videoUrl ?? null, videoTitle: latest.videoTitle ?? null };
+    return { ...exercise, videoUrl: latest.videoUrl ?? null, videoTitle: latest.videoTitle ?? null, images: latest.images ?? [], steps: latest.steps ?? [] };
   });
   return changed ? { ...session, exercises } : session;
 }
@@ -458,6 +462,7 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
         note: exercise.note,
         videoUrl: exercise.videoUrl ?? null,
         videoTitle: exercise.videoTitle ?? null,
+        images: exercise.images ?? [],
         prescriptionMissingFields: exercise.prescriptionMissingFields ?? [],
         variations: exercise.variations ?? [],
         selectedVariationId: null,

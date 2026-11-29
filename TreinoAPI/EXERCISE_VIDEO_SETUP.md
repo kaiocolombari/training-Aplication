@@ -2,8 +2,9 @@
 
 ## O que entra no catálogo
 
-- 314 exercícios únicos provenientes dos metadados do **Free Exercise DB with Videos** (MIT).
+- 343 exercícios no catálogo gerado: 317 registros únicos de metadados do **Free Exercise DB with Videos** (MIT), mais 26 exercícios exclusivos da biblioteca CC0 que não tinham correspondência segura.
 - 57 demonstrações em MP4 do **Workout Free Videos** (CC0 1.0), servidas por URLs jsDelivr fixadas na versão `v2.0.0`.
+- A fonte Free Exercise DB anuncia 593 vídeos (290 masculinos e 303 femininos), mas eles continuam fora do catálogo até haver licença/autorização verificável para uso comercial e streaming; a licença MIT não é tratada como licença desses arquivos de mídia.
 - Sinônimos em inglês da base MIT e sinônimos pt-BR adicionados à biblioteca CC0.
 - Os vídeos do repositório MIT não são usados: o README diferencia a licença MIT dos metadados e a origem/licença dos arquivos de mídia.
 

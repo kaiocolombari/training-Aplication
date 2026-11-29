@@ -19,6 +19,9 @@ public sealed class RegistrarAlunoDTO
     [Required, StringLength(256)]
     public string TokenConvite { get; set; } = string.Empty;
 
+    [Required, StringLength(40)]
+    public string TermosVersao { get; set; } = string.Empty;
+
     [Required, StringLength(2048)]
     public string CaptchaToken { get; set; } = string.Empty;
 

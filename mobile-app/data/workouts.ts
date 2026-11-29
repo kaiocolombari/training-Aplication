@@ -10,9 +10,13 @@ export type ExercisePlan = {
   note?: string;
   videoUrl?: string | null;
   videoTitle?: string | null;
+  images?: ExerciseImage[];
+  steps?: string[];
   prescriptionMissingFields?: Array<"series" | "reps" | "load" | "rir" | "rest">;
   variations?: ExerciseVariationPlan[];
 };
+
+export type ExerciseImage = { id: string; title: string; description?: string | null; url: string; order: number };
 
 export type ExerciseVariationPlan = {
   id: string;

@@ -15,6 +15,8 @@ type ApiExercise = {
   exercicioCatalogoId?: string | null;
   videoUrl?: string | null;
   videoTitulo?: string | null;
+  imagens?: Array<{ id: string; titulo: string; descricaoEtapa?: string | null; url: string; ordem: number }>;
+  etapas?: string[];
   ordem?: number | null;
   series?: number | null;
   repeticoes?: number | null;
@@ -221,6 +223,8 @@ function mapExercise(item: ApiExercise): ExercisePlan {
     note: item.observacoes ?? undefined,
     videoUrl,
     videoTitle: item.videoTitulo ?? undefined,
+    images: (item.imagens ?? []).filter(image => Boolean(image.url)).sort((a, b) => a.ordem - b.ordem).map(image => ({ id: image.id, title: image.titulo, description: image.descricaoEtapa, url: image.url, order: image.ordem })),
+    steps: item.etapas ?? [],
     prescriptionMissingFields: [
       ...(item.series == null ? ["series" as const] : []),
       ...(item.repeticoes == null ? ["reps" as const] : []),

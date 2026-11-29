@@ -14,6 +14,12 @@ export interface FeedbackAluno {
     criadoEm: string;
 }
 
+export interface TarefaChecklistItem {
+    id: string;
+    texto: string;
+    concluido: boolean;
+}
+
 export interface TarefaPersonal {
     id: string;
     personalId: string | null;
@@ -24,6 +30,8 @@ export interface TarefaPersonal {
     criadoPorTipo: string;
     titulo: string;
     descricao: string;
+    checklist: TarefaChecklistItem[];
+    progressoPercentual: number;
     dicaContexto?: string | null;
     categoria: string;
     prioridade: string;
@@ -99,8 +107,8 @@ export const adminExtrasService = {
     criarFeedback: (payload: { personalId?: string; categoria: string; nota: number; comentario: string }) => apiPost<FeedbackAluno>("/api/feedback", payload),
     atualizarFeedback: (id: string, payload: { status: string; respostaEquipe?: string }) => apiPatch<void>(`/api/feedback/${id}`, payload),
     listarTarefas: (personalId?: string) => apiGet<TarefaPersonal[]>(`/api/tarefas${personalId ? `?personalId=${encodeURIComponent(personalId)}` : ""}`),
-    criarTarefa: (payload: { personalId?: string; alunoId?: string; titulo: string; descricao: string; dicaContexto?: string; categoria: string; prioridade: string; dataLimite?: string }) => apiPost<TarefaPersonal>("/api/tarefas", payload),
-    atualizarTarefa: (id: string, payload: { titulo: string; descricao: string; dicaContexto?: string; categoria: string; prioridade: string; status: string; dataLimite?: string | null }) => apiPut<TarefaPersonal>(`/api/tarefas/${id}`, payload),
+    criarTarefa: (payload: { personalId?: string; alunoId?: string; titulo: string; descricao: string; checklist?: Array<{ texto: string }>; dicaContexto?: string; categoria: string; prioridade: string; dataLimite?: string }) => apiPost<TarefaPersonal>("/api/tarefas", payload),
+    atualizarTarefa: (id: string, payload: { titulo: string; descricao: string; checklist?: TarefaChecklistItem[]; dicaContexto?: string; categoria: string; prioridade: string; status: string; dataLimite?: string | null }) => apiPut<TarefaPersonal>(`/api/tarefas/${id}`, payload),
     obterConfiguracao: (personalId?: string) => apiGet<ConfiguracaoAcompanhamento>(`/api/tarefas/configuracao${personalId ? `?personalId=${encodeURIComponent(personalId)}` : ""}`),
     salvarConfiguracao: (payload: ConfiguracaoAcompanhamento) => apiPut<ConfiguracaoAcompanhamento>("/api/tarefas/configuracao", payload),
     personais: () => apiGet<Array<{ id: string; nome: string; email: string }>>("/api/tarefas/personais"),

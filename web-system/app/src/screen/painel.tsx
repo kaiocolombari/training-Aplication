@@ -52,6 +52,7 @@ import { ApiError } from "../service/api";
 import { lerUltimoSalvamento } from "../utils/lastSaved";
 import SolicitacoesCadastro from "./SolicitacoesCadastro";
 import CentralComunicacao from "./CentralComunicacao";
+import DenunciasConversa from "./DenunciasConversa";
 import { comunicacaoService } from "../service/comunicacaoService";
 import { adminExtrasService } from "../service/adminExtrasService";
 import { cadastroAlunoService } from "../service/cadastroAlunoService";
@@ -194,6 +195,7 @@ const secoes = [
         grupo: "Comunicação",
         icone: <IoChatbubblesSharp />,
     },
+    { id: "denuncias", nome: "Denúncias de conversas", grupo: "Comunicação", icone: <BsExclamationTriangle /> },
     { id: "emails", nome: "E-mails", grupo: "Comunicação", icone: <BsEnvelope /> },
     { id: "arquivos", nome: "Biblioteca de arquivos", grupo: "Comunicação", icone: <BsFolder2Open /> },
     {
@@ -262,6 +264,7 @@ const descricoesSecoes: Record<string, string> = {
     exercicios: "Gerencie movimentos, sinônimos e vídeos que alimentam as prescrições e o mobile.",
     relatorios: "Transforme os registros da equipe em uma leitura clara da evolução.",
     chat: "Converse com alunos e mantenha o acompanhamento próximo.",
+    denuncias: "Analise relatos de conduta com acesso restrito ao histórico da conversa e registro de parecer administrativo.",
     emails: "Organize comunicações por e-mail com os alunos.",
     arquivos: "Guarde e compartilhe materiais importantes da equipe.",
     feedback: "Leia relatos dos alunos e acompanhe as respostas da equipe.",
@@ -386,9 +389,9 @@ export default function Painel() {
         .filter(solicitacao => solicitacao.urgente);
 
     const tarefasControleQuery = useQuery({
-        queryKey: ["extras", "tarefas", "controle-aluno"],
+        queryKey: ["extras", "tarefas", "painel", user?.usuarioId],
         queryFn: () => adminExtrasService.listarTarefas(),
-        enabled: (user?.tipo === "ADMIN" || user?.tipo === "PERSONAL") && secaoAtual === "controleAluno",
+        enabled: (user?.tipo === "ADMIN" || user?.tipo === "PERSONAL") && (secaoAtual === "controleAluno" || secaoAtual === "inicio"),
         refetchInterval: 30000,
     });
 
@@ -450,6 +453,24 @@ export default function Painel() {
             resumo.set(tarefa.alunoId, (resumo.get(tarefa.alunoId) ?? 0) + 1);
         }
         return resumo;
+    }, [tarefasControleQuery.data]);
+
+    const resumoTarefasPainel = useMemo(() => {
+        const abertas = (tarefasControleQuery.data ?? []).filter(tarefa => ["PENDENTE", "EM_ANDAMENTO"].includes(tarefa.status));
+        const hoje = new Date();
+        hoje.setHours(0, 0, 0, 0);
+        const atrasadas = abertas.filter(tarefa => tarefa.dataLimite &&
+            new Date(`${tarefa.dataLimite.slice(0, 10)}T23:59:59`).getTime() < hoje.getTime());
+        const comChecklist = abertas.filter(tarefa => tarefa.checklist?.length > 0);
+        const progressoMedio = comChecklist.length
+            ? Math.round(comChecklist.reduce((total, tarefa) => total + tarefa.progressoPercentual, 0) / comChecklist.length)
+            : 0;
+        const proximas = [...abertas].sort((a, b) => {
+            const prazoA = a.dataLimite ? new Date(a.dataLimite).getTime() : Number.MAX_SAFE_INTEGER;
+            const prazoB = b.dataLimite ? new Date(b.dataLimite).getTime() : Number.MAX_SAFE_INTEGER;
+            return prazoA - prazoB;
+        }).slice(0, 4);
+        return { abertas, atrasadas, comChecklist, progressoMedio, proximas };
     }, [tarefasControleQuery.data]);
 
     const mensagensNaoLidasPorAluno = useMemo(
@@ -882,6 +903,7 @@ export default function Painel() {
             (secao.id === "convites" && (user?.tipo === "ADMIN" || user?.tipo === "PERSONAL")) ||
             secao.id === "relatorios" ||
             secao.id === "chat" ||
+            (secao.id === "denuncias" && user?.tipo === "ADMIN") ||
             (secao.id === "emails" && (user?.tipo === "ADMIN" || user?.tipo === "PERSONAL")) ||
             (secao.id === "arquivos" && (user?.tipo === "ADMIN" || user?.tipo === "PERSONAL")) ||
             (secao.id === "feedback" && (user?.tipo === "ADMIN" || user?.tipo === "PERSONAL")) ||
@@ -1573,7 +1595,85 @@ export default function Painel() {
         );
     }
 
+    function renderResumoTarefasPainel() {
+        const { abertas, atrasadas, comChecklist, progressoMedio, proximas } = resumoTarefasPainel;
+        const isAdmin = user?.tipo === "ADMIN";
+
+        return (
+            <section className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+                <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] px-5 py-4 sm:px-6">
+                    <div>
+                        <p className="text-[9px] font-bold uppercase tracking-[.15em] text-[var(--accent-text)]">Rotina e prioridades</p>
+                        <h2 className="mt-1 text-[16px] font-semibold text-[var(--text-primary)]">Tarefas que merecem atenção</h2>
+                        <p className="mt-1 text-[10px] text-[var(--text-muted)]">{isAdmin ? "Visão consolidada das tarefas da equipe." : "Suas tarefas atribuídas e as demandas compartilhadas."}</p>
+                    </div>
+                    <button type="button" onClick={() => navegar("tarefas")} className="inline-flex h-9 items-center gap-2 rounded-lg border border-[var(--border)] px-3 text-[10px] font-semibold text-[var(--accent-text)] transition hover:bg-[var(--row-hover)]">
+                        Abrir tarefas <BsArrowUpRight />
+                    </button>
+                </div>
+                <div className="grid grid-cols-3 divide-x divide-[var(--border)]">
+                    <div className="px-4 py-4 sm:px-6">
+                        <p className="text-[9px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">Em aberto</p>
+                        <p className="mt-1 text-2xl font-semibold tracking-tight text-[var(--text-primary)]">{tarefasControleQuery.isLoading ? "—" : abertas.length}</p>
+                    </div>
+                    <div className="px-4 py-4 sm:px-6">
+                        <p className="text-[9px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">Atrasadas</p>
+                        <p className={`mt-1 text-2xl font-semibold tracking-tight ${atrasadas.length ? "text-rose-600" : "text-[var(--text-primary)]"}`}>{tarefasControleQuery.isLoading ? "—" : atrasadas.length}</p>
+                    </div>
+                    <div className="px-4 py-4 sm:px-6">
+                        <p className="text-[9px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">Progresso médio</p>
+                        <p className="mt-1 text-2xl font-semibold tracking-tight text-[var(--text-primary)]">{tarefasControleQuery.isLoading ? "—" : comChecklist.length ? `${progressoMedio}%` : "—"}</p>
+                    </div>
+                </div>
+                {tarefasControleQuery.isError ? (
+                    <div className="border-t border-[var(--border)] px-5 py-6 text-center">
+                        <p className="text-[11px] text-[var(--danger)]">Não foi possível consultar as tarefas.</p>
+                        <button type="button" onClick={() => void tarefasControleQuery.refetch()} className="mt-2 text-[10px] font-semibold text-[var(--accent-text)]">Tentar novamente</button>
+                    </div>
+                ) : tarefasControleQuery.isLoading ? (
+                    <p className="border-t border-[var(--border)] px-5 py-6 text-center text-[10px] text-[var(--text-muted)]">Carregando prioridades...</p>
+                ) : proximas.length === 0 ? (
+                    <div className="border-t border-[var(--border)] px-5 py-7 text-center">
+                        <p className="text-[11px] font-semibold text-[var(--text-primary)]">Tudo em dia por aqui.</p>
+                        <p className="mt-1 text-[10px] text-[var(--text-muted)]">Não há tarefas pendentes no momento.</p>
+                    </div>
+                ) : (
+                    <div className="divide-y divide-[var(--border)]">
+                        {proximas.map(tarefa => (
+                            <button key={tarefa.id} type="button" onClick={() => navegar("tarefas")} className="flex w-full items-center gap-3 px-5 py-3.5 text-left transition hover:bg-[var(--row-hover)] sm:px-6">
+                                <span className={`h-2 w-2 shrink-0 rounded-full ${tarefa.status === "EM_ANDAMENTO" ? "bg-sky-500" : "bg-amber-500"}`} />
+                                <span className="min-w-0 flex-1">
+                                    <strong className="block truncate text-[11px] font-semibold text-[var(--text-primary)]">{tarefa.titulo}</strong>
+                                    <span className="mt-0.5 block truncate text-[9px] text-[var(--text-muted)]">
+                                        {isAdmin ? `Responsável: ${tarefa.personalNome ?? "Equipe"}` : tarefa.alunoNome ? `Aluno: ${tarefa.alunoNome}` : "Tarefa da equipe"}
+                                        {tarefa.dataLimite ? ` · Prazo ${formatarData(tarefa.dataLimite)}` : " · Sem prazo definido"}
+                                    </span>
+                                    {tarefa.checklist?.length > 0 ? (
+                                        <span className="mt-2 block h-1.5 overflow-hidden rounded-full bg-[var(--surface-tertiary)]">
+                                            <span className="block h-full rounded-full bg-[var(--success)]" style={{ width: `${tarefa.progressoPercentual}%` }} />
+                                        </span>
+                                    ) : null}
+                                </span>
+                                {tarefa.dataLimite && new Date(`${tarefa.dataLimite.slice(0, 10)}T23:59:59`).getTime() < new Date().setHours(0, 0, 0, 0) ? (
+                                    <span className="shrink-0 rounded-md bg-rose-500/10 px-2 py-1 text-[8px] font-bold text-rose-600">Atrasada</span>
+                                ) : (
+                                    <span className="shrink-0 text-[9px] font-semibold text-[var(--text-muted)]">{tarefa.progressoPercentual}%</span>
+                                )}
+                            </button>
+                        ))}
+                    </div>
+                )}
+            </section>
+        );
+    }
+
     function renderInicioAdmin() {
+        const semFicha = alunos.filter(aluno => !aluno.possuiFichaTecnica).length;
+        const solicitacoesPendentes = solicitacoesResumoQuery.data?.total ?? 0;
+        const ferramentas = secoesVisiveis.filter(secao => secao.id !== "inicio");
+        const gruposComFerramentas = gruposNavegacao
+            .map(grupo => ({ grupo, itens: ferramentas.filter(secao => secao.grupo === grupo) }))
+            .filter(item => item.itens.length > 0);
         const primeiroNome = user?.nome?.trim().split(/\s+/)[0] || "por aqui";
         const hora = new Date().getHours();
         const saudacao = hora < 12 ? "Bom dia" : hora < 18 ? "Boa tarde" : "Boa noite";
@@ -1622,8 +1722,57 @@ export default function Painel() {
                     <button type="button" onClick={() => navegar("chat")} className="painel-metric group text-left"><span className="grid h-10 w-10 place-items-center rounded-xl bg-rose-500/10 text-rose-600"><BsBell size={18} /></span><span className="mt-5 block text-[10px] font-semibold uppercase tracking-[.12em] text-[var(--text-muted)]">Notificações não lidas</span><span className="mt-1 block text-3xl font-semibold tracking-[-.06em] text-[var(--text-primary)]">{notificacoesPainelQuery.isLoading || notificacoesPainelQuery.isError ? "—" : alertasNaoLidos}</span><span className="mt-2 flex items-center gap-1 text-[10px] font-semibold text-[var(--accent-text)]">Abrir comunicação <BsArrowUpRight /></span></button>
                 </div>
 
+                {renderResumoTarefasPainel()}
+
+                <section className="space-y-4 mt-[35px] mb-[50px]">
+                    <div className="flex flex-wrap items-end justify-between gap-3">
+                        <div>
+                            <p className="text-[10px] font-bold uppercase tracking-[.17em] text-[var(--accent-text)]">Descubra o painel</p>
+                            <h2 className="mt-1 text-[22px] font-semibold tracking-[-.04em] text-[var(--text-primary)] sm:text-[26px]">O que você quer fazer agora?</h2>
+                            <p className="mt-1 text-[11px] text-[var(--text-secondary)]">As ferramentas estão organizadas por objetivo. Abra uma para começar a explorar.</p>
+                        </div>
+                        <button type="button" onClick={() => setBuscaPainelAberta(true)} className="inline-flex h-9 items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 text-[10px] font-semibold text-[var(--text-secondary)] transition hover:border-[var(--accent)] hover:text-[var(--accent-text)]">
+                            <BsSearch /> Encontrar ferramenta <kbd className="rounded-md bg-[var(--surface-tertiary)] px-1.5 py-0.5 font-mono text-[9px]">Ctrl / ⌘ K</kbd>
+                        </button>
+                    </div>
+                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2 2xl:grid-cols-6">
+                        {gruposComFerramentas.map(({ grupo, itens }, index) => {
+                            const totalGrupos = gruposComFerramentas.length;
+                            const ultimoGrupo = index === totalGrupos - 1;
+                            const penultimosGrupos = index >= totalGrupos - 2;
+                            const spanResponsivo = `col-span-1 ${totalGrupos % 2 === 1 && ultimoGrupo ? "md:col-span-2" : "md:col-span-1"} ${totalGrupos % 3 === 1 && ultimoGrupo ? "2xl:col-span-6" : totalGrupos % 3 === 2 && penultimosGrupos ? "2xl:col-span-3" : "2xl:col-span-2"}`;
+                            const numero = String(index + 1).padStart(2, "0");
+                            return (
+                                <article key={grupo} className={`painel-tool-group ${spanResponsivo}`}>
+                                    <div className="mb-4 flex items-center justify-between">
+                                        <div>
+                                            <p className="text-[9px] font-bold uppercase tracking-[.16em] text-[var(--text-muted)]">Área {numero}</p>
+                                            <h3 className="mt-1 text-[15px] font-semibold tracking-[-.025em] text-[var(--text-primary)]">{grupo}</h3>
+                                        </div>
+                                        <span className="grid h-8 w-8 place-items-center rounded-full border border-[var(--border)] text-[10px] font-semibold text-[var(--text-muted)]">{itens.length}</span>
+                                    </div>
+                                    <div className="space-y-2">
+                                        {itens.map(secao => (
+                                            <button key={secao.id} type="button" onClick={() => navegar(secao.id)} className="painel-tool-link group">
+                                                <span className="painel-tool-icon">{secao.icone}</span>
+                                                <span className="min-w-0 flex-1 text-left">
+                                                    <strong className="block truncate text-[11px] font-semibold text-[var(--text-primary)]">{secao.nome}</strong>
+                                                    <span className="mt-0.5 block text-[9px] leading-4 text-[var(--text-muted)]">{descricoesSecoes[secao.id]}</span>
+                                                </span>
+                                                {secao.id === "solicitacoes" && solicitacoesPendentes > 0 ? <span className="rounded-full bg-amber-500/10 px-2 py-1 text-[9px] font-bold text-amber-600">{solicitacoesPendentes}</span> : null}
+                                                {secao.id === "chat" && alertasNaoLidos > 0 ? <span className="rounded-full bg-[var(--accent-soft)] px-2 py-1 text-[9px] font-bold text-[var(--accent-text)]">{alertasNaoLidos}</span> : null}
+                                                <BsArrowUpRight className="shrink-0 text-[12px] text-[var(--text-muted)] transition group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-[var(--accent)]" />
+                                            </button>
+                                        ))}
+                                    </div>
+                                </article>
+                            );
+                        })}
+                    </div>
+                </section>
+
                 <div className="grid items-start gap-5 xl:grid-cols-[minmax(0,1.2fr)_minmax(300px,.8fr)]">
-                    <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
+                    <section className="rounded-2xl h-full border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
                         <div className="flex flex-wrap items-start justify-between gap-3"><div><p className="text-[9px] font-bold uppercase tracking-[.15em] text-[var(--accent-text)]">Integridade operacional</p><h2 className="mt-1 text-[17px] font-semibold text-[var(--text-primary)]">Conexões administrativas</h2><p className="mt-1 text-[10px] leading-5 text-[var(--text-muted)]">Verificação das consultas principais utilizadas neste painel.</p></div><button type="button" onClick={() => { void queryClient.invalidateQueries({ queryKey: ["alunos"] }); void queryClient.invalidateQueries({ queryKey: ["personais"] }); void queryClient.invalidateQueries({ queryKey: ["solicitacoes-cadastro", "resumo"] }); void queryClient.invalidateQueries({ queryKey: ["comunicacao", "notificacoes"] }); }} className="rounded-lg border border-[var(--border)] px-3 py-2 text-[10px] font-semibold text-[var(--text-secondary)]">Atualizar verificações</button></div>
                         <div className="mt-5 divide-y divide-[var(--border)]">{verificacoes.map(item => { const falhou = item.falhou; const carregando = item.carregando; return <button key={item.nome} type="button" onClick={() => navegar(item.destino)} className="flex w-full items-center justify-between gap-3 py-3 text-left"><span className="flex min-w-0 items-center gap-3"><span className={`h-2 w-2 shrink-0 rounded-full ${carregando ? "bg-amber-400" : falhou ? "bg-rose-500" : "bg-emerald-500"}`} /><span className="text-[11px] font-semibold text-[var(--text-primary)]">{item.nome}</span></span><span className={`rounded-full px-2.5 py-1 text-[9px] font-bold ${carregando ? "bg-amber-500/10 text-amber-600" : falhou ? "bg-rose-500/10 text-rose-600" : "bg-emerald-500/10 text-emerald-600"}`}>{carregando ? "Verificando" : falhou ? "Falha na consulta" : "Conectado"}</span></button>; })}</div>
                         <div className="mt-4 flex flex-wrap gap-2"><button type="button" onClick={() => navegar("manutencao")} className="inline-flex items-center gap-2 rounded-lg bg-[var(--accent-soft)] px-3 py-2 text-[10px] font-semibold text-[var(--accent-text)]"><FaTools /> Ferramentas de manutenção</button><button type="button" onClick={() => navegar("log")} className="inline-flex items-center gap-2 rounded-lg border border-[var(--border)] px-3 py-2 text-[10px] font-semibold text-[var(--text-secondary)]"><BsFileEarmarkText /> Histórico de auditoria</button></div>
@@ -1713,6 +1862,8 @@ export default function Painel() {
                         <span className="mt-2 flex items-center gap-1 text-[10px] font-semibold text-[var(--accent-text)]">Abrir comunicação <BsArrowUpRight className="transition-transform group-hover:translate-x-1 group-hover:-translate-y-1" /></span>
                     </button>
                 </div>
+
+                {renderResumoTarefasPainel()}
 
                 <section className="space-y-4">
                     <div className="flex flex-wrap items-end justify-between gap-3">
@@ -2238,6 +2389,8 @@ export default function Painel() {
                 return <SolicitacoesCadastro />;
             case "chat":
                 return <CentralComunicacao />;
+            case "denuncias":
+                return user?.tipo === "ADMIN" ? <DenunciasConversa /> : renderInicio();
             case "emails":
                 return user?.tipo === "ADMIN" || user?.tipo === "PERSONAL" ? (
                     <EmailCenter tipoUsuario={user.tipo} />
@@ -2420,8 +2573,8 @@ export default function Painel() {
                                                     onClick={() => navegar(secao.id)}
                                                     aria-current={ativo ? "page" : undefined}
                                                     className={`group relative flex min-h-10 w-full items-center gap-3 rounded-xl px-3 text-left text-[11px] font-medium transition-all duration-200 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[var(--accent)] ${ativo
-                                                            ? "bg-[var(--accent-soft)] font-semibold text-[var(--accent-text)] shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_16%,transparent)]"
-                                                            : "text-[var(--text-secondary)] hover:bg-[var(--row-hover)] hover:text-[var(--text-primary)]"
+                                                        ? "bg-[var(--accent-soft)] font-semibold text-[var(--accent-text)] shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_16%,transparent)]"
+                                                        : "text-[var(--text-secondary)] hover:bg-[var(--row-hover)] hover:text-[var(--text-primary)]"
                                                         }`}
                                                 >
                                                     {ativo && (
@@ -2689,8 +2842,8 @@ export default function Painel() {
                                                         onClick={() => navegar(secao.id)}
                                                         aria-current={ativo ? "page" : undefined}
                                                         className={`flex min-h-11 w-full items-center gap-3 rounded-lg px-2.5 text-left text-[12px] ${ativo
-                                                                ? "bg-[var(--accent-soft)] font-semibold text-[var(--accent-text)]"
-                                                                : "text-[var(--text-secondary)] hover:bg-[var(--row-hover)]"
+                                                            ? "bg-[var(--accent-soft)] font-semibold text-[var(--accent-text)]"
+                                                            : "text-[var(--text-secondary)] hover:bg-[var(--row-hover)]"
                                                             }`}
                                                     >
                                                         <span

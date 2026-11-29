@@ -28,6 +28,7 @@ import {
   CircleHelp,
   Dumbbell,
   HeartPulse,
+  MessageCircle,
   Info,
   Pause,
   Pencil,
@@ -46,6 +47,7 @@ import {
 import { Tag } from "@/components/ui";
 import { SkeletonBlock, SkeletonPulse } from "@/components/Skeletons";
 import { ExerciseVideoPlayer } from "@/components/ExerciseVideoPlayer";
+import { ExerciseImageSlideshow } from "@/components/ExerciseImageSlideshow";
 import { useWorkout } from "@/context/WorkoutContext";
 import { useStudentData } from "@/context/StudentDataContext";
 import {
@@ -258,6 +260,21 @@ function FixedAction({
   );
 }
 
+function getExerciseSafetyNotice(name: string): string | null {
+  const value = name.toLocaleLowerCase("pt-BR");
+  if (/scott|rosca.*preacher|preacher.*curl/.test(value))
+    return "No bíceps Scott, use carga que permita controlar a descida e evite estender o cotovelo de forma brusca ou forçada. Não busque amplitude à custa de dor. Se sentir dor diferente do esforço muscular esperado, interrompa a série e procure um personal ou profissional da academia.";
+  if (/terra|deadlift|stiff|romeno/.test(value))
+    return "Mantenha a carga compatível com seu controle e evite arredondar ou forçar a coluna para completar a repetição. Se sentir dor aguda nas costas, formigamento ou perda de controle, interrompa e procure orientação profissional.";
+  if (/agachamento|squat|leg press|hack/.test(value))
+    return "Ajuste os pés e a amplitude para manter estabilidade e controle. Não force uma profundidade que provoque dor nem trave os joelhos bruscamente. Se houver dor articular ou instabilidade, pare e peça orientação.";
+  if (/supino|bench press|crucifixo/.test(value))
+    return "Mantenha o movimento controlado e use suporte/ajuda adequada quando necessário. Evite quicar a carga ou forçar a amplitude do ombro. Interrompa se houver dor no ombro, peito ou cotovelo.";
+  if (/desenvolvimento|shoulder press|elevação acima/.test(value))
+    return "Use uma carga que permita controlar o movimento sem compensar excessivamente com a lombar. Se sentir dor no ombro, formigamento ou tontura, interrompa e converse com um profissional.";
+  return null;
+}
+
 export default function WorkoutExecutionScreen() {
   const { reportMissingVideo } = useStudentData();
   const {
@@ -300,9 +317,37 @@ export default function WorkoutExecutionScreen() {
   const [modalVariable, setModalVariable] = useState(false);
   const [reportingVideo, setReportingVideo] = useState(false);
   const [reportedVideoIds, setReportedVideoIds] = useState<string[]>([]);
+  const [wellnessVisible, setWellnessVisible] = useState(false);
+  const [safetyStop, setSafetyStop] = useState(false);
+  const wellnessNextAtRef = useRef(0);
+  const activePainStatus = activeSession?.exercises[activeSession.currentExerciseIndex]?.painStatus;
   useEffect(() => {
     sessionRef.current = activeSession;
   }, [activeSession]);
+
+  useEffect(() => {
+    wellnessNextAtRef.current = activeSession ? Date.parse(activeSession.startedAt) + 15 * 60 * 1000 : 0;
+    setSafetyStop(false);
+  }, [activeSession?.startedAt]);
+
+  useEffect(() => {
+    setSafetyStop(activePainStatus === "pain");
+  }, [activeSession?.startedAt, activeSession?.currentExerciseIndex, activePainStatus]);
+
+  useEffect(() => {
+    if (!activeSession || activeSession.phase === "completed") {
+      wellnessNextAtRef.current = 0;
+      return;
+    }
+    if (wellnessNextAtRef.current === 0) wellnessNextAtRef.current = Date.parse(activeSession.startedAt) + 15 * 60 * 1000;
+    const interval = setInterval(() => {
+      if (Date.now() >= wellnessNextAtRef.current && !wellnessVisible) {
+        wellnessNextAtRef.current = Date.now() + 15 * 60 * 1000;
+        setWellnessVisible(true);
+      }
+    }, 30_000);
+    return () => clearInterval(interval);
+  }, [activeSession?.startedAt, activeSession?.phase, wellnessVisible]);
 
   useEffect(() => {
     Animated.spring(tabTransition, {
@@ -519,6 +564,22 @@ export default function WorkoutExecutionScreen() {
       ],
     );
   }
+
+  function answerWellness(status: "none" | "discomfort" | "pain") {
+    if (status !== "none") {
+      updateExerciseFeedback({ painStatus: status });
+      setFeedbackExpanded(true);
+    }
+    setWellnessVisible(false);
+    if (status === "pain") {
+      setSafetyStop(true);
+      Alert.alert("Priorize sua segurança", "Interrompa a série. Se a dor for intensa, súbita ou vier acompanhada de tontura, falta de ar ou formigamento, procure atendimento adequado. Antes de retomar, converse com um profissional da academia ou com a equipe pelo aplicativo.");
+    } else if (status === "discomfort") {
+      Alert.alert("Vamos acompanhar", "Não force o movimento. Reduza ou interrompa a atividade se o desconforto persistir e converse com um profissional antes de continuar.");
+    }
+  }
+
+  const exerciseSafetyNotice = getExerciseSafetyNotice(exercise?.name ?? "");
 
   async function pauseAndExit() {
     setSaving(true);
@@ -1200,11 +1261,27 @@ export default function WorkoutExecutionScreen() {
           {!isResting ? (
             <>
               <ExerciseDescription description={exercise.note} />
+              {exerciseSafetyNotice ? (
+                <View className="mt-3 rounded-2xl border border-[#E7C9A3] bg-[#FFF4E6] p-4">
+                  <View className="flex-row items-center gap-2"><HeartPulse color="#9A5B24" size={16} /><Text className="text-[10px] font-extrabold uppercase tracking-[1px] text-[#8C4F1F]">Atenção à execução</Text></View>
+                  <Text className="mt-2 text-[10px] leading-5 text-[#744A2A]">{exerciseSafetyNotice}</Text>
+                </View>
+              ) : null}
+              <View className="mt-3 rounded-2xl border border-[#DCE4D1] bg-[#F5F8EF] p-4">
+                <View className="flex-row items-center gap-2"><HeartPulse color="#526447" size={15} /><Text className="text-[10px] font-extrabold uppercase tracking-[1px] text-[#526447]">Treine consciente do seu corpo</Text></View>
+                <Text className="mt-2 text-[10px] leading-5 text-[#596254]">Esforço muscular pode acontecer; dor aguda, pontada, formigamento, tontura ou desconforto anormal não devem ser ignorados. Pare e peça orientação se algo não parecer certo.</Text>
+              </View>
               <View className="mt-4">
                 {exercise.videoUrl
                   ? <ExerciseVideoPlayer url={exercise.videoUrl} title={exercise.videoTitle} />
-                  : <VideoPlaceholder exerciseName={exercise.name} onReport={() => void reportMissingExerciseVideo()} reporting={reportingVideo} reported={reportedVideoIds.includes(exercise.id)} />}
+                  : (exercise.images?.length ?? 0) > 0 || (exercise.steps?.length ?? 0) > 0
+                    ? <ExerciseImageSlideshow images={exercise.images ?? []} exerciseName={exercise.name} steps={exercise.steps} />
+                    : <VideoPlaceholder exerciseName={exercise.name} onReport={() => void reportMissingExerciseVideo()} reporting={reportingVideo} reported={reportedVideoIds.includes(exercise.id)} />}
               </View>
+              <Pressable onPress={() => router.push({ pathname: "/conversas", params: { mensagemInicial: `Oi! Tenho uma dúvida sobre a execução de ${exercise.name} no treino ${session.workoutName}. Você pode me orientar?` } })} className="mt-3 flex-row items-center justify-center gap-2 rounded-xl border border-[#DCE4D1] bg-[#F5F8EF] px-4 py-3.5">
+                <MessageCircle color="#526447" size={15} />
+                <Text className="text-[10px] font-extrabold text-[#526447]">Tenho dúvida sobre este exercício · falar com a equipe</Text>
+              </Pressable>
               <Pressable onPress={() => { animateLayoutChange(); setFeedbackExpanded((value) => !value); }} className="mt-3 flex-row items-center justify-between rounded-2xl border border-[#E9E6DE] bg-white px-4 py-4">
                 <View className="flex-row items-center gap-2">
                   <Info color="#747B70" size={16} />
@@ -1260,23 +1337,48 @@ export default function WorkoutExecutionScreen() {
           ) : null}
 
         </ScrollView>
+        {safetyStop ? (
+          <View className="mb-3 rounded-xl border border-[#E6B9B2] bg-[#FBEDEA] px-4 py-3">
+            <Text className="text-[10px] font-extrabold text-[#914C43]">Avanço pausado por segurança</Text>
+            <Text className="mt-1 text-[9px] leading-4 text-[#80544E]">Converse com a equipe ou com um profissional da academia antes de retomar. Se os sintomas forem intensos ou preocupantes, procure atendimento adequado.</Text>
+            <Pressable onPress={() => Alert.alert("Confirmar retorno", "Você já conversou com um personal ou profissional da academia e recebeu orientação para retomar?", [
+              { text: "Ainda não", style: "cancel" },
+              { text: "Sim, fui orientado", onPress: () => { updateExerciseFeedback({ painStatus: "none" }); setSafetyStop(false); } },
+            ])} className="mt-2 self-start rounded-lg bg-[#914C43] px-3 py-2"><Text className="text-[9px] font-extrabold text-white">Já recebi orientação · retomar</Text></Pressable>
+          </View>
+        ) : null}
         <FixedAction
-          title={isResting
+          title={safetyStop ? "Falar com a equipe" : isResting
             ? (isLastSet ? "Salvar e concluir agora" : "Salvar e avançar agora")
             : `Concluir série ${session.currentSetIndex + 1} e iniciar descanso`}
-          onPress={isResting ? () => advanceSet(false) : completeSet}
-          secondaryTitle={isResting
+          onPress={safetyStop ? () => router.push("/conversas") : isResting ? () => advanceSet(false) : completeSet}
+          secondaryTitle={safetyStop ? "Encerrar treino por segurança" : isResting
             ? (isLastSet ? "Usar prescrição e concluir" : "Usar prescrição e avançar")
             : "Encerrar treino"}
-          onSecondary={isResting ? () => advanceSet(true) : confirmFinishEarly}
+          onSecondary={safetyStop ? confirmFinishEarly : isResting ? () => advanceSet(true) : confirmFinishEarly}
         />
+        <Modal visible={wellnessVisible} transparent animationType="fade" onRequestClose={() => setWellnessVisible(false)}>
+          <View className="flex-1 items-center justify-center bg-black/55 px-5">
+            <View className="w-full rounded-[28px] bg-white p-5">
+              <View className="h-11 w-11 items-center justify-center rounded-2xl bg-[#E8EDDE]"><HeartPulse color="#526447" size={21} /></View>
+              <Text className="mt-4 text-[19px] font-black tracking-[-0.5px] text-ink">Como você está se sentindo?</Text>
+              <Text className="mt-2 text-[11px] leading-5 text-[#73796F]">Pausa rápida de cuidado. Como estão seu bem-estar, disposição e respiração? Sentiu dor, tontura, falta de ar fora do esperado ou algum mal-estar?</Text>
+              <View className="mt-5 gap-2">
+                <Pressable onPress={() => answerWellness("none")} className="rounded-xl bg-ink px-4 py-3.5"><Text className="text-center text-[11px] font-extrabold text-white">Estou bem e confortável</Text></Pressable>
+                <Pressable onPress={() => answerWellness("discomfort")} className="rounded-xl border border-[#E7C9A3] bg-[#FFF4E6] px-4 py-3.5"><Text className="text-center text-[11px] font-extrabold text-[#8C4F1F]">Senti um desconforto</Text></Pressable>
+                <Pressable onPress={() => answerWellness("pain")} className="rounded-xl border border-[#E6B9B2] bg-[#FBEDEA] px-4 py-3.5"><Text className="text-center text-[11px] font-extrabold text-[#914C43]">Dor ou mal-estar anormal</Text></Pressable>
+              </View>
+              <Text className="mt-4 text-center text-[9px] leading-4 text-[#92968D]">Se houver sintomas intensos ou preocupantes, interrompa o exercício e procure atendimento adequado. O app não substitui avaliação profissional.</Text>
+            </View>
+          </View>
+        </Modal>
       </SafeAreaView>
     );
   }
 
   return (
-    <SafeAreaView className="flex-1 items-center justify-center bg-[#F3F1EB]">
+      <SafeAreaView className="flex-1 items-center justify-center bg-[#F3F1EB]">
       <Text className="text-[14px] font-bold text-ink">Preparando sua sessão...</Text>
-    </SafeAreaView>
+      </SafeAreaView>
   );
 }

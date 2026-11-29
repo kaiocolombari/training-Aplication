@@ -21,6 +21,8 @@ export const communicationService = {
     apiPost<{ conversaId: string }>(`/api/comunicacao/mensagens/para/${recipientId}`, { conteudo }),
   ensureConversation: (recipientId: string) =>
     apiPost<{ conversaId: string }>(`/api/comunicacao/conversas/para/${recipientId}`),
+  reportConversation: (conversationId: string, motivo: string, detalhes?: string) =>
+    apiPost<{ id: string; status: string }>(`/api/comunicacao/conversas/${conversationId}/denuncias`, { motivo, detalhes }),
   uploadAttachment: (conversationId: string, file: { uri: string; name: string; type: string }, legenda = "") => {
     const form = new FormData();
     form.append("arquivo", { uri: file.uri, name: file.name, type: file.type } as unknown as Blob);

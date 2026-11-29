@@ -24,6 +24,8 @@ public class TreinoExercicioService
             .Include(te => te.Variacoes)
             .Include(te => te.ExercicioCatalogo!)
                 .ThenInclude(exercicio => exercicio.Videos.Where(video => video.Ativo))
+            .Include(te => te.ExercicioCatalogo!)
+                .ThenInclude(exercicio => exercicio.Imagens.Where(imagem => imagem.Ativo))
             .OrderBy(te => te.Ordem)
             .ToListAsync();
 
@@ -36,6 +38,8 @@ public class TreinoExercicioService
             .Include(te => te.Variacoes)
             .Include(te => te.ExercicioCatalogo!)
                 .ThenInclude(exercicio => exercicio.Videos.Where(video => video.Ativo))
+            .Include(te => te.ExercicioCatalogo!)
+                .ThenInclude(exercicio => exercicio.Imagens.Where(imagem => imagem.Ativo))
             .FirstOrDefaultAsync(te => te.TreinoId == treinoId && te.Id == id && te.Treino.Ativo);
 
         if (treinoExercicio == null)
@@ -58,6 +62,7 @@ public class TreinoExercicioService
             ? await _context.ExerciciosCatalogo
                 .Include(exercicio => exercicio.Sinonimos)
                 .Include(exercicio => exercicio.Videos.Where(video => video.Ativo))
+                .Include(exercicio => exercicio.Imagens.Where(imagem => imagem.Ativo))
                 .FirstOrDefaultAsync(exercicio => exercicio.Id == dto.ExercicioCatalogoId.Value && exercicio.Ativo)
             : await _catalogo.ResolverAutomaticamenteAsync(dto.Exercicio, CancellationToken.None);
         if (dto.ExercicioCatalogoId.HasValue && catalogo is null)
@@ -105,6 +110,7 @@ public class TreinoExercicioService
             ? await _context.ExerciciosCatalogo
                 .Include(exercicio => exercicio.Sinonimos)
                 .Include(exercicio => exercicio.Videos.Where(video => video.Ativo))
+                .Include(exercicio => exercicio.Imagens.Where(imagem => imagem.Ativo))
                 .FirstOrDefaultAsync(exercicio => exercicio.Id == dto.ExercicioCatalogoId.Value && exercicio.Ativo)
             : await _catalogo.ResolverAutomaticamenteAsync(dto.Exercicio, CancellationToken.None);
         if (dto.ExercicioCatalogoId.HasValue && catalogo is null)
@@ -178,12 +184,27 @@ public class TreinoExercicioService
             TreinoId = exercicio.TreinoId,
             Exercicio = exercicio.Exercicio,
             ExercicioCatalogoId = exercicio.ExercicioCatalogoId,
+            Etapas = exercicio.ExercicioCatalogo?.Etapas ?? [],
             VideoUrl = ObterVideoUrl(exercicio.ExercicioCatalogo),
             VideoTitulo = exercicio.ExercicioCatalogo?.Videos
                 .Where(video => video.Ativo)
                 .OrderByDescending(video => video.Principal)
                 .Select(video => video.Titulo)
                 .FirstOrDefault(),
+            Imagens = exercicio.ExercicioCatalogo?.Imagens
+                .Where(imagem => imagem.Ativo)
+                .OrderBy(imagem => imagem.Ordem)
+                .Select(imagem => new ImagemExercicioDTO
+                {
+                    Id = imagem.Id,
+                    Titulo = imagem.Titulo,
+                    DescricaoEtapa = imagem.DescricaoEtapa,
+                    Url = imagem.UrlExterna,
+                    Ordem = imagem.Ordem,
+                    Origem = imagem.Origem,
+                    Licenca = imagem.Licenca,
+                    Fonte = imagem.Fonte
+                }).ToList() ?? [],
             Ordem = exercicio.Ordem,
             Series = exercicio.Series,
             Repeticoes = exercicio.Repeticoes,

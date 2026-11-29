@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using TreinoAPI.Data;
 using TreinoAPI.DTOs.AdminExtras;
@@ -113,8 +114,11 @@ public sealed class AdminExtrasService
         var consulta = _db.TarefasPersonais.AsNoTracking()
             .Include(t => t.Personal).ThenInclude(p => p!.Usuario)
             .Include(t => t.Aluno).Include(t => t.CriadoPorUsuario).AsQueryable();
-        if (_current.Role == "PERSONAL" && !await _db.Personais.AnyAsync(p => p.UsuarioId == _current.UsuarioId && p.Usuario!.Ativo))
-            throw DomainException.Forbidden();
+        if (_current.Role == "PERSONAL")
+        {
+            var currentPersonalId = await _ownership.GetCurrentPersonalIdAsync();
+            consulta = consulta.Where(t => t.PersonalId == currentPersonalId || t.PersonalId == null);
+        }
         else if (_current.Role == "ADMIN" && personalId.HasValue)
             consulta = consulta.Where(t => t.PersonalId == personalId.Value);
 
@@ -149,6 +153,7 @@ public sealed class AdminExtrasService
         {
             Id = Guid.NewGuid(), PersonalId = personalId, AlunoId = dto.AlunoId,
             CriadoPorUsuarioId = _current.UsuarioId, Titulo = titulo, Descricao = descricao,
+            ChecklistJson = SerializarChecklist(dto.Checklist, permitirConcluido: false),
             DicaContexto = string.IsNullOrWhiteSpace(dto.DicaContexto) ? null : dto.DicaContexto.Trim(),
             Categoria = categoria, Prioridade = prioridade, Status = "PENDENTE",
             DataLimite = dto.DataLimite?.ToUniversalTime(), CriadaEm = agora, AtualizadaEm = agora
@@ -174,8 +179,7 @@ public sealed class AdminExtrasService
         var registro = await _db.TarefasPersonais.Include(t => t.Personal).ThenInclude(p => p!.Usuario)
             .Include(t => t.Aluno).Include(t => t.CriadoPorUsuario)
             .FirstOrDefaultAsync(t => t.Id == id) ?? throw DomainException.NotFound("Tarefa não encontrada.");
-        if (_current.Role == "PERSONAL" && !await _db.Personais.AnyAsync(p => p.UsuarioId == _current.UsuarioId && p.Usuario!.Ativo))
-            throw DomainException.Forbidden();
+        await GarantirTarefaAcessivelAsync(registro);
         if (registro.AlunoId.HasValue)
             await _ownership.EnsureAlunoAccessAsync(registro.AlunoId.Value);
 
@@ -192,6 +196,11 @@ public sealed class AdminExtrasService
         registro.Titulo = titulo; registro.Descricao = descricao;
         registro.DicaContexto = string.IsNullOrWhiteSpace(dto.DicaContexto) ? null : dto.DicaContexto.Trim();
         registro.Categoria = categoria; registro.Prioridade = prioridade; registro.Status = status;
+        if (dto.Checklist is not null)
+            registro.ChecklistJson = SerializarChecklist(dto.Checklist, permitirConcluido: true);
+        var checklistAtual = DesserializarChecklist(registro.ChecklistJson);
+        if (status == "CONCLUIDA" && checklistAtual.Any(item => !item.Concluido))
+            throw DomainException.BadRequest("Conclua todas as etapas do checklist antes de finalizar esta tarefa.");
         registro.DataLimite = dto.DataLimite?.ToUniversalTime();
         registro.AtualizadaEm = DateTime.UtcNow;
         registro.ConcluidaEm = status == "CONCLUIDA" ? registro.ConcluidaEm ?? DateTime.UtcNow : null;
@@ -455,6 +464,46 @@ public sealed class AdminExtrasService
         return MapearTarefa(tarefa);
     }
 
+    private async Task GarantirTarefaAcessivelAsync(TarefaPersonal tarefa)
+    {
+        if (_current.Role == "ADMIN") return;
+        if (_current.Role != "PERSONAL") throw DomainException.Forbidden();
+        var personalId = await _ownership.GetCurrentPersonalIdAsync();
+        if (tarefa.PersonalId.HasValue && tarefa.PersonalId.Value != personalId)
+            throw DomainException.NotFound("Tarefa não encontrada.");
+    }
+
+    private static string SerializarChecklist(IEnumerable<TarefaChecklistItemDTO>? itens, bool permitirConcluido)
+    {
+        var origem = (itens ?? []).ToList();
+        if (origem.Count > 30)
+            throw DomainException.BadRequest("Uma tarefa pode ter no máximo 30 etapas no checklist.");
+
+        var resultado = new List<TarefaChecklistItemDTO>(origem.Count);
+        foreach (var item in origem)
+        {
+            var texto = item.Texto?.Trim() ?? string.Empty;
+            if (texto.Length is < 2 or > 200)
+                throw DomainException.BadRequest("Cada etapa do checklist deve ter entre 2 e 200 caracteres.");
+            resultado.Add(new TarefaChecklistItemDTO
+            {
+                Id = item.Id == Guid.Empty ? Guid.NewGuid() : item.Id,
+                Texto = texto,
+                Concluido = permitirConcluido && item.Concluido
+            });
+        }
+
+        if (resultado.Select(item => item.Id).Distinct().Count() != resultado.Count)
+            throw DomainException.BadRequest("O checklist contém identificadores de etapas duplicados.");
+        return JsonSerializer.Serialize(resultado);
+    }
+
+    private static List<TarefaChecklistItemDTO> DesserializarChecklist(string? json)
+    {
+        try { return JsonSerializer.Deserialize<List<TarefaChecklistItemDTO>>(json ?? "[]") ?? []; }
+        catch (JsonException) { return []; }
+    }
+
     private static string Normalizar(string? valor) => (valor ?? string.Empty).Trim().ToUpperInvariant();
 
     private static FeedbackAlunoDTO MapearFeedback(FeedbackAluno f) => new()
@@ -465,15 +514,20 @@ public sealed class AdminExtrasService
         RespostaEquipe = f.RespostaEquipe, CriadoEm = f.CriadoEm
     };
 
-    private static TarefaPersonalDTO MapearTarefa(TarefaPersonal t) => new()
+    private static TarefaPersonalDTO MapearTarefa(TarefaPersonal t)
     {
-        Id = t.Id, PersonalId = t.PersonalId, PersonalNome = t.Personal?.Nome ?? t.Personal?.Usuario?.Email,
-        AlunoId = t.AlunoId, AlunoNome = t.Aluno?.NomeCompleto, CriadoPor = t.CriadoPorUsuario?.Email ?? string.Empty,
-        CriadoPorTipo = t.CriadoPorUsuario?.Tipo.ToString() ?? string.Empty,
-        Titulo = t.Titulo, Descricao = t.Descricao, DicaContexto = t.DicaContexto,
-        Categoria = t.Categoria, Prioridade = t.Prioridade, Status = t.Status,
-        DataLimite = t.DataLimite, CriadaEm = t.CriadaEm, ConcluidaEm = t.ConcluidaEm
-    };
+        var checklist = DesserializarChecklist(t.ChecklistJson);
+        return new TarefaPersonalDTO
+        {
+            Id = t.Id, PersonalId = t.PersonalId, PersonalNome = t.Personal?.Nome ?? t.Personal?.Usuario?.Email,
+            AlunoId = t.AlunoId, AlunoNome = t.Aluno?.NomeCompleto, CriadoPor = t.CriadoPorUsuario?.Email ?? string.Empty,
+            CriadoPorTipo = t.CriadoPorUsuario?.Tipo.ToString() ?? string.Empty,
+            Titulo = t.Titulo, Descricao = t.Descricao, Checklist = checklist,
+            ProgressoPercentual = checklist.Count == 0 ? 0 : (int)Math.Round(checklist.Count(item => item.Concluido) * 100d / checklist.Count),
+            DicaContexto = t.DicaContexto, Categoria = t.Categoria, Prioridade = t.Prioridade, Status = t.Status,
+            DataLimite = t.DataLimite, CriadaEm = t.CriadaEm, ConcluidaEm = t.ConcluidaEm
+        };
+    }
 
     private static ConfiguracaoAcompanhamentoDTO MapearConfiguracao(ConfiguracaoAcompanhamentoPersonal c) => new()
     {

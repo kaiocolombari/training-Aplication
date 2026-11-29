@@ -18,6 +18,7 @@ export interface AuthUser {
 export interface LoginPayload {
     email: string;
     senha: string;
+    termosVersao: string;
 }
 
 export interface RegisterStudentPayload {
@@ -26,6 +27,7 @@ export interface RegisterStudentPayload {
     telefone?: string;
     senha: string;
     tokenConvite: string;
+    termosVersao: string;
     captchaToken: string;
     website?: string;
 }

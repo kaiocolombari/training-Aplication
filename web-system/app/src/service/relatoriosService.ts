@@ -19,7 +19,13 @@ export interface RelatorioGeral {
     treinosAtivos: number;
     avaliacoesAtivas: number;
     alunosNovosNoPeriodo: number;
+    alunosNovosPeriodoAnterior: number;
     execucoesNoPeriodo: number;
+    execucoesPeriodoAnterior: number;
+    avaliacoesCriadasNoPeriodo: number;
+    avaliacoesCriadasPeriodoAnterior: number;
+    treinosCriadosNoPeriodo: number;
+    treinosCriadosPeriodoAnterior: number;
     evolucaoMensal: RelatorioMensal[];
 }
 

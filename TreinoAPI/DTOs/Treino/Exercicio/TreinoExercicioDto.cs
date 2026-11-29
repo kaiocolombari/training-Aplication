@@ -8,6 +8,8 @@ public class TreinoExercicioDTO
     public Guid? ExercicioCatalogoId { get; set; }
     public string? VideoUrl { get; set; }
     public string? VideoTitulo { get; set; }
+    public List<ImagemExercicioDTO> Imagens { get; set; } = new();
+    public List<string> Etapas { get; set; } = new();
     public int? Ordem { get; set; }
     public int? Series { get; set; }
     public int? Repeticoes { get; set; }

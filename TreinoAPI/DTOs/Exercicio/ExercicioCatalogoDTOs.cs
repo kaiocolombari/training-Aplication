@@ -12,10 +12,24 @@ public class ExercicioCatalogoDTO
     public string? Dificuldade { get; set; }
     public string? Descricao { get; set; }
     public string? Instrucoes { get; set; }
+    public List<string> Etapas { get; set; } = [];
     public List<string> Sinonimos { get; set; } = [];
     public List<VideoExercicioDTO> Videos { get; set; } = [];
+    public List<ImagemExercicioDTO> Imagens { get; set; } = [];
     public string? VideoPrincipalUrl => Videos.FirstOrDefault(video => video.Principal)?.Url
         ?? Videos.FirstOrDefault()?.Url;
+}
+
+public sealed class ImagemExercicioDTO
+{
+    public Guid Id { get; set; }
+    public string Titulo { get; set; } = string.Empty;
+    public string? DescricaoEtapa { get; set; }
+    public string Url { get; set; } = string.Empty;
+    public int Ordem { get; set; }
+    public string Origem { get; set; } = string.Empty;
+    public string Licenca { get; set; } = string.Empty;
+    public string? Fonte { get; set; }
 }
 
 public sealed class VideoExercicioDTO

@@ -1,10 +1,11 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 import { BsActivity, BsArrowRight, BsChatDots, BsEye, BsEyeSlash } from "react-icons/bs";
 import { useAuth } from "../context/authContext";
-import { ApiError } from "../service/api";
+import { ApiError, apiGet } from "../service/api";
 
 const whatsappUrl = import.meta.env.VITE_WHATSAPP_CONTACT_URL?.trim();
+type TermsResponse = { tipo: string; titulo: string; versao: string; conteudo: string };
 
 export default function Login() {
     const { login } = useAuth();
@@ -15,13 +16,38 @@ export default function Login() {
     const [mostrarSenha, setMostrarSenha] = useState(false);
     const [erro, setErro] = useState("");
     const [enviando, setEnviando] = useState(false);
+    const [termosAluno, setTermosAluno] = useState<TermsResponse | null>(null);
+    const [termosPersonal, setTermosPersonal] = useState<TermsResponse | null>(null);
+    const [politicaPrivacidade, setPoliticaPrivacidade] = useState<TermsResponse | null>(null);
+    const [aceitouTermos, setAceitouTermos] = useState(false);
+
+    useEffect(() => {
+        let ativo = true;
+        void Promise.all([
+            apiGet<TermsResponse>("/api/termos/ALUNO"),
+            apiGet<TermsResponse>("/api/termos/PERSONAL"),
+            apiGet<TermsResponse>("/api/termos/privacidade"),
+        ]).then(([aluno, personal, privacidade]) => {
+            if (!ativo) return;
+            setTermosAluno(aluno);
+            setTermosPersonal(personal);
+            setPoliticaPrivacidade(privacidade);
+        }).catch(() => {
+            if (ativo) setErro("Não foi possível carregar os termos de uso. Atualize a página e tente novamente.");
+        });
+        return () => { ativo = false; };
+    }, []);
 
     async function entrar(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         setErro("");
+        if (!termosAluno || !termosPersonal || !politicaPrivacidade || !aceitouTermos) {
+            setErro("Leia e aceite os termos de uso e a política de privacidade para continuar.");
+            return;
+        }
         setEnviando(true);
         try {
-            await login({ email: email.trim(), senha });
+            await login({ email: email.trim(), senha, termosVersao: termosAluno.versao });
             const from = (location.state as { from?: string } | null)?.from;
             navigate(from?.startsWith("/") ? from : "/", { replace: true });
         } catch (error) {
@@ -53,8 +79,15 @@ export default function Login() {
                     <form onSubmit={entrar} className="mt-9 space-y-5">
                         <label className="block"><span className="mb-2 block text-[10px] font-bold uppercase tracking-[.14em] text-zinc-600">E-mail</span><input type="email" required autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} placeholder="voce@exemplo.com" className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3.5 text-sm text-zinc-800 outline-none transition focus:border-[#a85f60] focus:bg-white" /></label>
                         <label className="block"><span className="mb-2 block text-[10px] font-bold uppercase tracking-[.14em] text-zinc-600">Senha</span><span className="relative block"><input type={mostrarSenha ? "text" : "password"} required autoComplete="current-password" value={senha} onChange={event => setSenha(event.target.value)} placeholder="Sua senha" className="w-full rounded-xl border border-zinc-200 bg-zinc-50 px-4 py-3.5 pr-12 text-sm text-zinc-800 outline-none transition focus:border-[#a85f60] focus:bg-white"/><button type="button" aria-label={mostrarSenha ? "Ocultar senha" : "Mostrar senha"} onClick={() => setMostrarSenha(value => !value)} className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400">{mostrarSenha ? <BsEyeSlash size={17}/> : <BsEye size={17}/>}</button></span></label>
+                        <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4">
+                            <p className="text-[10px] font-extrabold uppercase tracking-[.12em] text-zinc-600">Termos de uso</p>
+                            <details className="mt-3"><summary className="cursor-pointer text-xs font-bold text-[#914f50]">Termos para alunos</summary><p className="mt-2 whitespace-pre-line text-[10px] leading-5 text-zinc-600">{termosAluno?.conteudo ?? "Carregando..."}</p></details>
+                            <details className="mt-3"><summary className="cursor-pointer text-xs font-bold text-[#914f50]">Termos para personais</summary><p className="mt-2 whitespace-pre-line text-[10px] leading-5 text-zinc-600">{termosPersonal?.conteudo ?? "Carregando..."}</p></details>
+                            <details className="mt-3"><summary className="cursor-pointer text-xs font-bold text-[#914f50]">Política de privacidade</summary><p className="mt-2 whitespace-pre-line text-[10px] leading-5 text-zinc-600">{politicaPrivacidade?.conteudo ?? "Carregando..."}</p></details>
+                            <label className="mt-4 flex cursor-pointer items-start gap-3 text-[10px] leading-5 text-zinc-600"><input type="checkbox" checked={aceitouTermos} onChange={event => setAceitouTermos(event.target.checked)} className="mt-1 accent-[#a85f60]"/>Li e concordo com os termos de uso correspondentes ao meu tipo de conta e com a política de privacidade.</label>
+                        </div>
                         {erro && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-700">{erro}</p>}
-                        <button type="submit" disabled={enviando} className="flex w-full items-center justify-center gap-3 rounded-xl bg-[#a85f60] px-5 py-4 text-xs font-extrabold text-white transition hover:bg-[#914f50] disabled:opacity-50">{enviando ? "Entrando..." : "Entrar na plataforma"}<BsArrowRight size={16}/></button>
+                        <button type="submit" disabled={enviando || !termosAluno || !termosPersonal || !politicaPrivacidade || !aceitouTermos} className="flex w-full items-center justify-center gap-3 rounded-xl bg-[#a85f60] px-5 py-4 text-xs font-extrabold text-white transition hover:bg-[#914f50] disabled:opacity-50">{enviando ? "Entrando..." : "Entrar na plataforma"}<BsArrowRight size={16}/></button>
                     </form>
                     <div className="mt-8 border-t border-zinc-200 pt-6 text-center">
                         <p className="text-xs text-zinc-500">Ainda não recebeu um convite?</p>

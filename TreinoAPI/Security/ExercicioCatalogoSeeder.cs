@@ -25,50 +25,62 @@ public static class ExercicioCatalogoSeeder
             PropertyNameCaseInsensitive = true
         }) ?? throw new InvalidOperationException("O arquivo de importação do catálogo está vazio ou inválido.");
 
-        var existingCodes = (await db.ExerciciosCatalogo
+        var existingByCode = await db.ExerciciosCatalogo
             .Where(exercicio => exercicio.CodigoFonte != null)
-            .Select(exercicio => exercicio.CodigoFonte!)
-            .ToListAsync()).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            .Include(exercicio => exercicio.Videos)
+            .ToDictionaryAsync(exercicio => exercicio.CodigoFonte!, StringComparer.OrdinalIgnoreCase);
 
         var imported = 0;
+        var videosAdded = 0;
         foreach (var item in seed.Exercises)
         {
-            if (string.IsNullOrWhiteSpace(item.SourceKey) || string.IsNullOrWhiteSpace(item.Name) ||
-                !existingCodes.Add(item.SourceKey))
+            if (string.IsNullOrWhiteSpace(item.SourceKey) || string.IsNullOrWhiteSpace(item.Name))
                 continue;
 
-            var exercicio = new ExercicioCatalogo
+            if (!existingByCode.TryGetValue(item.SourceKey, out var exercicio))
             {
-                Nome = item.Name.Trim(),
-                NomeNormalizado = ExercicioCatalogoMatcher.Normalizar(item.Name),
-                GrupoMuscular = item.MuscleGroup,
-                Equipamento = item.Equipment is { Count: > 0 } ? string.Join(", ", item.Equipment) : null,
-                Dificuldade = item.Difficulty,
-                Descricao = item.Description,
-                Instrucoes = item.Instructions,
-                CodigoFonte = item.SourceKey,
-                FonteDados = item.DataSource,
-                LicencaDados = item.DataLicense
-            };
-
-            var synonyms = (item.Aliases ?? [])
-                .Append(item.Name)
-                .Select(name => name?.Trim() ?? string.Empty)
-                .Where(name => name.Length is >= 2 and <= 160)
-                .Where(name => ExercicioCatalogoMatcher.Normalizar(name) != exercicio.NomeNormalizado)
-                .GroupBy(ExercicioCatalogoMatcher.Normalizar)
-                .Select(group => group.First());
-            foreach (var synonym in synonyms)
-            {
-                exercicio.Sinonimos.Add(new ExercicioSinonimo
+                exercicio = new ExercicioCatalogo
                 {
-                    Nome = synonym,
-                    NomeNormalizado = ExercicioCatalogoMatcher.Normalizar(synonym),
-                    Origem = "IMPORTADO"
-                });
+                    Nome = item.Name.Trim(),
+                    NomeNormalizado = ExercicioCatalogoMatcher.Normalizar(item.Name),
+                    GrupoMuscular = item.MuscleGroup,
+                    Equipamento = item.Equipment is { Count: > 0 } ? string.Join(", ", item.Equipment) : null,
+                    Dificuldade = item.Difficulty,
+                    Descricao = item.Description,
+                    Instrucoes = item.Instructions,
+                    Etapas = (item.Steps ?? []).Where(step => !string.IsNullOrWhiteSpace(step)).ToList(),
+                    CodigoFonte = item.SourceKey,
+                    FonteDados = item.DataSource,
+                    LicencaDados = item.DataLicense
+                };
+
+                var synonyms = (item.Aliases ?? [])
+                    .Append(item.Name)
+                    .Select(name => name?.Trim() ?? string.Empty)
+                    .Where(name => name.Length is >= 2 and <= 160)
+                    .Where(name => ExercicioCatalogoMatcher.Normalizar(name) != exercicio.NomeNormalizado)
+                    .GroupBy(ExercicioCatalogoMatcher.Normalizar)
+                    .Select(group => group.First());
+                foreach (var synonym in synonyms)
+                {
+                    exercicio.Sinonimos.Add(new ExercicioSinonimo
+                    {
+                        Nome = synonym,
+                        NomeNormalizado = ExercicioCatalogoMatcher.Normalizar(synonym),
+                        Origem = "IMPORTADO"
+                    });
+                }
+
+                db.ExerciciosCatalogo.Add(exercicio);
+                existingByCode[item.SourceKey] = exercicio;
+                imported++;
             }
 
-            if (!string.IsNullOrWhiteSpace(item.VideoUrl))
+            if (exercicio.Etapas.Count == 0 && item.Steps is { Count: > 0 })
+                exercicio.Etapas = item.Steps.Where(step => !string.IsNullOrWhiteSpace(step)).ToList();
+
+            if (!string.IsNullOrWhiteSpace(item.VideoUrl) &&
+                !exercicio.Videos.Any(video => video.UrlExterna == item.VideoUrl))
             {
                 exercicio.Videos.Add(new VideoExercicio
                 {
@@ -79,19 +91,123 @@ public static class ExercicioCatalogoSeeder
                     Licenca = item.VideoLicense ?? "CC0-1.0",
                     Fonte = "https://github.com/namnq/workout-free-videos",
                     DuracaoSegundos = item.DurationSeconds,
-                    Principal = true
+                    Principal = !exercicio.Videos.Any(video => video.Ativo && video.Principal)
                 });
+                exercicio.AtualizadoEmUtc = DateTime.UtcNow;
+                videosAdded++;
             }
-
-            db.ExerciciosCatalogo.Add(exercicio);
-            imported++;
         }
 
-        if (imported > 0)
+        if (imported > 0 || videosAdded > 0)
             await db.SaveChangesAsync();
 
         await VincularExerciciosLegadosAsync(db);
-        logger.LogInformation("Catálogo de exercícios verificado. Novos registros importados: {Imported}", imported);
+        await SeedImagesAsync(db, environment, logger);
+        logger.LogInformation("Catálogo de exercícios verificado. Novos registros: {Imported}; vídeos vinculados: {VideosAdded}", imported, videosAdded);
+    }
+
+    private static async Task SeedImagesAsync(AppDbContext db, IWebHostEnvironment environment, ILogger logger)
+    {
+        var path = Path.Combine(environment.ContentRootPath, "SeedData", "ExerciseCatalog", "free-exercise-db-exercises.json");
+        if (!File.Exists(path)) path = Path.Combine(AppContext.BaseDirectory, "SeedData", "ExerciseCatalog", "free-exercise-db-exercises.json");
+        if (!File.Exists(path))
+        {
+            logger.LogWarning("Dataset de imagens Free Exercise DB não encontrado; a importação de imagens foi ignorada.");
+            return;
+        }
+
+        var source = JsonSerializer.Deserialize<List<FreeExerciseImageSeed>>(await File.ReadAllTextAsync(path), new JsonSerializerOptions
+        {
+            PropertyNameCaseInsensitive = true
+        }) ?? [];
+        var catalog = await db.ExerciciosCatalogo
+            .Where(item => item.Ativo)
+            .Include(item => item.Sinonimos)
+            .Include(item => item.Imagens)
+            .ToListAsync();
+        var index = new Dictionary<string, ExercicioCatalogo?>(StringComparer.Ordinal);
+
+        void AddIndex(string name, ExercicioCatalogo exercise)
+        {
+            var key = ExercicioCatalogoMatcher.Normalizar(name);
+            if (key.Length == 0) return;
+            if (!index.TryGetValue(key, out var current)) index[key] = exercise;
+            else if (current?.Id != exercise.Id) index[key] = null;
+        }
+
+        foreach (var exercise in catalog)
+        {
+            AddIndex(exercise.Nome, exercise);
+            foreach (var alias in exercise.Sinonimos) AddIndex(alias.Nome, exercise);
+        }
+
+        const string imageBase = "https://raw.githubusercontent.com/yuhonas/free-exercise-db/main/exercises/";
+        const string sourceUrl = "https://github.com/yuhonas/free-exercise-db";
+        var added = 0;
+        foreach (var item in source)
+        {
+            var key = ExercicioCatalogoMatcher.Normalizar(item.Name ?? string.Empty);
+            if (!index.TryGetValue(key, out var exercise) || exercise is null || item.Images is not { Count: > 0 }) continue;
+            var existing = exercise.Imagens.Select(image => image.UrlExterna).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var nextOrder = exercise.Imagens.Count;
+            foreach (var relativePath in item.Images.Take(4))
+            {
+                if (string.IsNullOrWhiteSpace(relativePath) || relativePath.Contains("..", StringComparison.Ordinal)) continue;
+                var url = imageBase + relativePath.Replace("\\", "/").TrimStart('/');
+                if (!existing.Add(url)) continue;
+                var image = new ImagemExercicio
+                {
+                    ExercicioCatalogoId = exercise.Id,
+                    Titulo = $"Etapa {nextOrder + 1}",
+                    DescricaoEtapa = exercise.Etapas.Count > nextOrder
+                        ? exercise.Etapas[nextOrder]
+                        : item.Instructions is { Count: > 0 } instructions && nextOrder < instructions.Count
+                            ? instructions[nextOrder]
+                            : null,
+                    UrlExterna = url,
+                    Ordem = nextOrder,
+                    Origem = "Free Exercise DB",
+                    Licenca = "Unlicense",
+                    Fonte = sourceUrl
+                };
+
+                // Adicione explicitamente pelo DbSet para garantir o estado Added.
+                // A coleção de navegação pode conter entidades já rastreadas por consultas
+                // anteriores feitas no mesmo DbContext durante a inicialização.
+                db.ImagensExercicios.Add(image);
+                nextOrder++;
+                added++;
+            }
+        }
+
+        if (added > 0)
+        {
+            try
+            {
+                // A importação de mídia não precisa atualizar a linha principal do exercício.
+                // Persistimos somente as novas imagens para evitar uma atualização concorrente
+                // desnecessária dos registros do catálogo durante o seed.
+                await db.SaveChangesAsync();
+            }
+            catch (DbUpdateConcurrencyException exception)
+            {
+                foreach (var entry in exception.Entries)
+                {
+                    var key = entry.Properties
+                        .Where(property => property.Metadata.IsPrimaryKey())
+                        .Select(property => $"{property.Metadata.Name}={property.CurrentValue}");
+                    logger.LogError(
+                        exception,
+                        "Falha de concorrência ao importar imagens. Entidade: {Entity}; estado: {State}; chave: {Key}",
+                        entry.Metadata.ClrType.Name,
+                        entry.State,
+                        string.Join(", ", key));
+                }
+
+                throw;
+            }
+        }
+        logger.LogInformation("Imagens do Free Exercise DB vinculadas por nome exato. Novas imagens: {ImagesAdded}; exercícios no índice: {IndexedExercises}", added, index.Values.Count(value => value is not null));
     }
 
     private static async Task VincularExerciciosLegadosAsync(AppDbContext db)
@@ -155,11 +271,19 @@ public static class ExercicioCatalogoSeeder
         public string? Difficulty { get; set; }
         public string? Description { get; set; }
         public string? Instructions { get; set; }
+        public List<string>? Steps { get; set; }
         public string? DataSource { get; set; }
         public string? DataLicense { get; set; }
         public string? VideoUrl { get; set; }
         public string? VideoTitle { get; set; }
         public string? VideoLicense { get; set; }
         public double? DurationSeconds { get; set; }
+    }
+
+    private sealed class FreeExerciseImageSeed
+    {
+        public string? Name { get; set; }
+        public List<string>? Images { get; set; }
+        public List<string>? Instructions { get; set; }
     }
 }

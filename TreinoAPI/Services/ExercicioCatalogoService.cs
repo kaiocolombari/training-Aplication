@@ -67,8 +67,10 @@ public sealed class ExercicioCatalogoService
                 Dificuldade = item.Exercicio.Dificuldade,
                 Descricao = item.Exercicio.Descricao,
                 Instrucoes = item.Exercicio.Instrucoes,
+                Etapas = item.Exercicio.Etapas,
                 Sinonimos = item.Exercicio.Sinonimos.Select(sinonimo => sinonimo.Nome).ToList(),
                 Videos = item.Exercicio.Videos.Select(MapearVideoDTO).ToList(),
+                Imagens = item.Exercicio.Imagens.Where(imagem => imagem.Ativo).OrderBy(imagem => imagem.Ordem).Select(MapearImagemDTO).ToList(),
                 Pontuacao = Math.Round(item.Pontuacao, 3),
                 TipoCorrespondencia = item.Pontuacao >= 0.999 ? "EXATA" : "APROXIMADA"
             })
@@ -85,6 +87,7 @@ public sealed class ExercicioCatalogoService
         return await _context.ExerciciosCatalogo
             .Include(exercicio => exercicio.Sinonimos)
             .Include(exercicio => exercicio.Videos.Where(video => video.Ativo))
+            .Include(exercicio => exercicio.Imagens.Where(imagem => imagem.Ativo))
             .FirstOrDefaultAsync(exercicio => exercicio.Id == exercicioId.Value && exercicio.Ativo, cancellationToken);
     }
 
@@ -132,6 +135,7 @@ public sealed class ExercicioCatalogoService
         var exercicio = await _context.ExerciciosCatalogo.AsNoTracking()
             .Include(item => item.Sinonimos)
             .Include(item => item.Videos.Where(video => video.Ativo))
+            .Include(item => item.Imagens.Where(imagem => imagem.Ativo))
             .FirstOrDefaultAsync(item => item.Id == id && item.Ativo, cancellationToken);
         return exercicio is null ? null : MapearDTO(exercicio);
     }
@@ -310,6 +314,7 @@ public sealed class ExercicioCatalogoService
             .Where(exercicio => exercicio.Ativo)
             .Include(exercicio => exercicio.Sinonimos)
             .Include(exercicio => exercicio.Videos.Where(video => video.Ativo))
+            .Include(exercicio => exercicio.Imagens.Where(imagem => imagem.Ativo))
             .ToListAsync(cancellationToken);
 
     private static void AtualizarSinonimos(ExercicioCatalogo exercicio, IEnumerable<string>? nomes)
@@ -367,8 +372,22 @@ public sealed class ExercicioCatalogoService
         Dificuldade = exercicio.Dificuldade,
         Descricao = exercicio.Descricao,
         Instrucoes = exercicio.Instrucoes,
+        Etapas = exercicio.Etapas,
         Sinonimos = exercicio.Sinonimos.Select(sinonimo => sinonimo.Nome).OrderBy(nome => nome).ToList(),
-        Videos = exercicio.Videos.Where(video => video.Ativo).OrderByDescending(video => video.Principal).ThenBy(video => video.Titulo).Select(MapearVideoDTO).ToList()
+        Videos = exercicio.Videos.Where(video => video.Ativo).OrderByDescending(video => video.Principal).ThenBy(video => video.Titulo).Select(MapearVideoDTO).ToList(),
+        Imagens = exercicio.Imagens.Where(imagem => imagem.Ativo).OrderBy(imagem => imagem.Ordem).Select(MapearImagemDTO).ToList()
+    };
+
+    private static ImagemExercicioDTO MapearImagemDTO(ImagemExercicio imagem) => new()
+    {
+        Id = imagem.Id,
+        Titulo = imagem.Titulo,
+        DescricaoEtapa = imagem.DescricaoEtapa,
+        Url = imagem.UrlExterna,
+        Ordem = imagem.Ordem,
+        Origem = imagem.Origem,
+        Licenca = imagem.Licenca,
+        Fonte = imagem.Fonte
     };
 
     private static VideoExercicioDTO MapearVideoDTO(VideoExercicio video) => new()

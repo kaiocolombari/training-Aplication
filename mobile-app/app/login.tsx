@@ -1,12 +1,13 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Fingerprint, LockKeyhole, Mail, Eye, EyeOff, Dumbbell, ArrowRight, MessageCircle } from "lucide-react-native";
-import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { ApiError } from "@/services/api";
+import { ApiError, apiGet } from "@/services/api";
 import { useAuth } from "@/context/AuthContext";
 
 const whatsappUrl = process.env.EXPO_PUBLIC_WHATSAPP_CONTACT_URL;
+type TermsResponse = { tipo?: string; titulo: string; versao: string; conteudo: string };
 
 export default function LoginScreen() {
   const {
@@ -24,6 +25,18 @@ export default function LoginScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [terms, setTerms] = useState<TermsResponse | null>(null);
+  const [privacy, setPrivacy] = useState<TermsResponse | null>(null);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [termsVisible, setTermsVisible] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.all([apiGet<TermsResponse>("/api/termos/ALUNO"), apiGet<TermsResponse>("/api/termos/privacidade")])
+      .then(([value, privacyValue]) => { if (active) { setTerms(value); setPrivacy(privacyValue); } })
+      .catch(() => { if (active) setError("Não foi possível carregar os termos de uso. Verifique sua conexão e tente novamente."); });
+    return () => { active = false; };
+  }, []);
 
   async function handleLogin() {
     setError("");
@@ -35,6 +48,10 @@ export default function LoginScreen() {
       setError("Informe seu e-mail e senha para continuar.");
       return;
     }
+    if (!terms || !privacy || !termsAccepted) {
+      setError("Leia e aceite os termos de uso e a política de privacidade para continuar.");
+      return;
+    }
     console.info("[AUTH][screen] login started", {
       emailLength: email.trim().length,
       passwordLength: password.length,
@@ -43,7 +60,7 @@ export default function LoginScreen() {
     });
     setLoading(true);
     try {
-      await login({ email: email.trim(), senha: password }, rememberMe, enableBiometric);
+      await login({ email: email.trim(), senha: password, termosVersao: terms.versao }, rememberMe, enableBiometric);
       console.info("[AUTH][screen] login flow completed");
     } catch (cause) {
       console.warn("[AUTH][screen] login failed", {
@@ -110,6 +127,18 @@ export default function LoginScreen() {
             </View>
           </View>
 
+          <View className="mt-5 rounded-2xl border border-[#DDE2D6] bg-white p-4">
+            <Pressable onPress={() => setTermsVisible(true)} className="self-start">
+              <Text className="text-[11px] font-extrabold text-[#526447]">Ler termos de uso do aluno</Text>
+            </Pressable>
+            <Pressable onPress={() => setTermsAccepted(value => !value)} className="mt-3 flex-row items-center gap-3">
+              <View className={`h-5 w-5 items-center justify-center rounded-md border ${termsAccepted ? "border-ink bg-ink" : "border-[#B9BDB4] bg-white"}`}>
+                {termsAccepted ? <Text className="text-[12px] font-black text-lime">✓</Text> : null}
+              </View>
+              <Text className="flex-1 text-[10px] leading-4 text-[#596254]">Li e concordo com os termos de uso e a política de privacidade.</Text>
+            </Pressable>
+          </View>
+
           <Pressable onPress={() => setRememberMe((value) => !value)} className="mt-4 flex-row items-center gap-3 self-start py-1">
             <View className={`h-5 w-5 items-center justify-center rounded-md border ${rememberMe ? "border-ink bg-ink" : "border-[#B9BDB4] bg-white"}`}>
               {rememberMe ? <Text className="text-[12px] font-black text-lime">✓</Text> : null}
@@ -134,7 +163,7 @@ export default function LoginScreen() {
 
           {error ? <Text accessibilityRole="alert" className="mt-4 rounded-xl border border-[#D9AAA2] bg-[#F8EAE6] px-4 py-3 text-[11px] leading-5 text-[#914C43]">{error}</Text> : null}
 
-          <Pressable onPress={handleLogin} disabled={loading} className={`mt-6 h-14 flex-row items-center justify-center gap-2 rounded-2xl bg-lime ${loading ? "opacity-50" : "active:opacity-80"}`}>
+          <Pressable onPress={handleLogin} disabled={loading || !terms || !privacy || !termsAccepted} className={`mt-6 h-14 flex-row items-center justify-center gap-2 rounded-2xl bg-lime ${loading || !terms || !privacy || !termsAccepted ? "opacity-50" : "active:opacity-80"}`}>
             <Text className="text-[13px] font-extrabold text-ink">{loading ? "Entrando..." : "Entrar na minha conta"}</Text>
             {!loading ? <ArrowRight color="#17211B" size={17} /> : null}
           </Pressable>
@@ -149,6 +178,16 @@ export default function LoginScreen() {
           {whatsappUrl ? <Pressable onPress={() => void Linking.openURL(whatsappUrl).catch(() => setError("Não foi possível abrir o WhatsApp neste aparelho."))} className="mt-7 flex-row items-center justify-center gap-2 py-2"><MessageCircle color="#687263" size={15}/><Text className="text-[11px] font-bold text-[#687263]">Ainda não tem convite? <Text className="font-extrabold text-ink">Falar com a equipe</Text></Text></Pressable> : <Text className="mt-7 text-center text-[10px] leading-5 text-[#858A82]">O acesso é criado por convite. Solicite seu link diretamente a um profissional da equipe.</Text>}
         </ScrollView>
       </KeyboardAvoidingView>
+      <Modal visible={termsVisible} animationType="slide" onRequestClose={() => setTermsVisible(false)}>
+        <SafeAreaView className="flex-1 bg-[#F3F1EB]">
+          <View className="flex-row items-center justify-between border-b border-line bg-white px-5 py-4">
+            <Text className="text-[14px] font-extrabold text-ink">{terms?.titulo ?? "Termos de uso"}</Text>
+            <Pressable onPress={() => setTermsVisible(false)}><Text className="text-[11px] font-extrabold text-[#526447]">Fechar</Text></Pressable>
+          </View>
+          <ScrollView className="flex-1 px-5 py-5"><Text className="text-[11px] leading-6 text-[#424A40]">{terms?.conteudo ?? "Carregando termos..."}</Text><Text className="mt-6 text-[12px] font-extrabold text-ink">{privacy?.titulo ?? "Política de privacidade"}</Text><Text className="mt-2 text-[11px] leading-6 text-[#424A40]">{privacy?.conteudo ?? "Carregando política..."}</Text><Text className="mt-5 text-[9px] text-[#858A82]">Versão {terms?.versao ?? "—"}. Em caso de dúvida sobre as condições comerciais, consulte a equipe antes de aceitar.</Text></ScrollView>
+          <View className="border-t border-line bg-white p-4"><Pressable onPress={() => { setTermsAccepted(true); setTermsVisible(false); }} disabled={!terms || !privacy} className="h-12 items-center justify-center rounded-xl bg-ink"><Text className="text-[11px] font-extrabold text-white">Li os termos e a política de privacidade</Text></Pressable></View>
+        </SafeAreaView>
+      </Modal>
     </SafeAreaView>
   );
 }

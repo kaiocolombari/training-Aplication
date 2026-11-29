@@ -7,28 +7,34 @@ import {
     BsPersonPlus,
     BsActivity,
     BsFileEarmarkText,
+    BsDownload,
 } from "react-icons/bs";
 import { relatoriosService } from "../service/relatoriosService";
 import { useAuth } from "../context/authContext";
 import { LoadingState } from "../components/LoadingState";
 
-const hojeISO = () => new Date().toISOString().slice(0, 10);
+const dataLocalISO = (data: Date) => `${data.getFullYear()}-${String(data.getMonth() + 1).padStart(2, "0")}-${String(data.getDate()).padStart(2, "0")}`;
+const hojeISO = () => dataLocalISO(new Date());
 const inicioPadrao = () => {
     const data = new Date();
     data.setDate(data.getDate() - 29);
-    return data.toISOString().slice(0, 10);
+    return dataLocalISO(data);
 };
 
 export default function Relatorios() {
     const { user } = useAuth();
     const [inicio, setInicio] = useState(inicioPadrao);
     const [fim, setFim] = useState(hojeISO);
+    const [periodoRapido, setPeriodoRapido] = useState<number | null>(30);
     const relatorio = useQuery({
         queryKey: ["relatorios", inicio, fim],
         queryFn: () => relatoriosService.obter(inicio, fim),
         enabled: Boolean(inicio && fim && inicio <= fim),
     });
     const dados = relatorio.data;
+    const coberturaFicha = dados?.totalAlunos
+        ? Math.round((dados.alunosComFichaTecnica / dados.totalAlunos) * 100)
+        : 0;
     const maximo = Math.max(
         1,
         ...(dados?.evolucaoMensal ?? []).flatMap(item => [
@@ -38,6 +44,53 @@ export default function Relatorios() {
             item.execucoes,
         ]),
     );
+
+    function aplicarPeriodo(dias: number) {
+        const final = new Date();
+        const inicial = new Date(final);
+        inicial.setDate(inicial.getDate() - (dias - 1));
+        setInicio(dataLocalISO(inicial));
+        setFim(dataLocalISO(final));
+        setPeriodoRapido(dias);
+    }
+
+    function exportarCsv() {
+        if (!dados) return;
+        const linhas: Array<Array<string | number>> = [
+            ["Relatório da equipe", `${dados.inicio} até ${dados.fim}`],
+            [],
+            ["Indicador", "Período atual", "Período anterior"],
+            ["Alunos cadastrados", dados.totalAlunos, "—"],
+            ["Alunos com ficha técnica", dados.alunosComFichaTecnica, "—"],
+            ["Alunos sem ficha técnica", dados.alunosSemFichaTecnica, "—"],
+            ["Cobertura de ficha técnica (%)", coberturaFicha, "—"],
+            ["Cadastros em análise", dados.cadastrosEmAnalise, "—"],
+            ["Treinos ativos", dados.treinosAtivos, "—"],
+            ["Avaliações ativas", dados.avaliacoesAtivas, "—"],
+            ["Novos alunos", dados.alunosNovosNoPeriodo, dados.alunosNovosPeriodoAnterior],
+            ["Avaliações criadas", dados.avaliacoesCriadasNoPeriodo, dados.avaliacoesCriadasPeriodoAnterior],
+            ["Treinos criados", dados.treinosCriadosNoPeriodo, dados.treinosCriadosPeriodoAnterior],
+            ["Execuções registradas", dados.execucoesNoPeriodo, dados.execucoesPeriodoAnterior],
+            [],
+            ["Mês", "Novos alunos", "Avaliações", "Treinos", "Execuções"],
+            ...dados.evolucaoMensal.map(item => [item.mes, item.alunosNovos, item.avaliacoesCriadas, item.treinosCriados, item.execucoes]),
+        ];
+        const csv = linhas.map(linha => linha.map(valor => `"${String(valor ?? "").replace(/"/g, '""')}"`).join(";")).join("\r\n");
+        const arquivo = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8;" });
+        const url = URL.createObjectURL(arquivo);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = `relatorio-equipe-${dados.inicio}-${dados.fim}.csv`;
+        link.click();
+        window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    const comparativos = dados ? [
+        { titulo: "Novos alunos", atual: dados.alunosNovosNoPeriodo, anterior: dados.alunosNovosPeriodoAnterior },
+        { titulo: "Avaliações criadas", atual: dados.avaliacoesCriadasNoPeriodo, anterior: dados.avaliacoesCriadasPeriodoAnterior },
+        { titulo: "Treinos criados", atual: dados.treinosCriadosNoPeriodo, anterior: dados.treinosCriadosPeriodoAnterior },
+        { titulo: "Execuções", atual: dados.execucoesNoPeriodo, anterior: dados.execucoesPeriodoAnterior },
+    ] : [];
 
     const indicadores = [
         {
@@ -83,6 +136,27 @@ export default function Relatorios() {
             icone: <BsBarChart />,
             tom: "accent",
         },
+        {
+            titulo: "Cobertura de ficha",
+            valor: dados ? `${coberturaFicha}%` : undefined,
+            descricao: `${dados?.alunosComFichaTecnica ?? 0} de ${dados?.totalAlunos ?? 0} alunos com ficha`,
+            icone: <BsClipboard2Pulse />,
+            tom: "success",
+        },
+        {
+            titulo: "Novos alunos no período",
+            valor: dados?.alunosNovosNoPeriodo,
+            descricao: "Cadastros aprovados dentro do intervalo",
+            icone: <BsPersonPlus />,
+            tom: "info",
+        },
+        {
+            titulo: "Execuções no período",
+            valor: dados?.execucoesNoPeriodo,
+            descricao: "Sessões registradas pelos alunos",
+            icone: <BsActivity />,
+            tom: "accent",
+        },
     ] as const;
 
     return (
@@ -100,29 +174,55 @@ export default function Relatorios() {
                         operacional da equipe.
                     </p>
                 </div>
-                <div className="grid grid-cols-2 gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3 sm:flex sm:items-end">
-                    <label className="grid gap-1 text-[9px] font-semibold text-[var(--text-muted)]">
-                        De
-                        <input
-                            type="date"
-                            value={inicio}
-                            max={fim || undefined}
-                            onChange={event => setInicio(event.target.value)}
-                            className="h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--input-bg)] px-2 text-[11px] text-[var(--text-primary)]"
-                        />
-                    </label>
-                    <label className="grid gap-1 text-[9px] font-semibold text-[var(--text-muted)]">
-                        Até
-                        <input
-                            type="date"
-                            value={fim}
-                            min={inicio || undefined}
-                            onChange={event => setFim(event.target.value)}
-                            className="h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--input-bg)] px-2 text-[11px] text-[var(--text-primary)]"
-                        />
-                    </label>
+                <div className="grid gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
+                    <div className="grid grid-cols-2 gap-2 sm:flex sm:items-end">
+                        <label className="grid gap-1 text-[9px] font-semibold text-[var(--text-muted)]">
+                            De
+                            <input
+                                type="date"
+                                value={inicio}
+                                max={fim || undefined}
+                                onChange={event => { setInicio(event.target.value); setPeriodoRapido(null); }}
+                                className="h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--input-bg)] px-2 text-[11px] text-[var(--text-primary)]"
+                            />
+                        </label>
+                        <label className="grid gap-1 text-[9px] font-semibold text-[var(--text-muted)]">
+                            Até
+                            <input
+                                type="date"
+                                value={fim}
+                                min={inicio || undefined}
+                                onChange={event => { setFim(event.target.value); setPeriodoRapido(null); }}
+                                className="h-9 rounded-lg border border-[var(--border-strong)] bg-[var(--input-bg)] px-2 text-[11px] text-[var(--text-primary)]"
+                            />
+                        </label>
+                    </div>
+                    <button
+                        type="button"
+                        onClick={exportarCsv}
+                        disabled={!dados}
+                        className="inline-flex h-9 items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-3 text-[10px] font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                        <BsDownload /> Exportar CSV
+                    </button>
                 </div>
             </header>
+
+            <div className="flex flex-wrap items-center gap-2">
+                <span className="mr-1 text-[9px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">Período rápido</span>
+                {[7, 30, 90, 365].map(dias => (
+                    <button
+                        key={dias}
+                        type="button"
+                        aria-pressed={periodoRapido === dias}
+                        onClick={() => aplicarPeriodo(dias)}
+                        className={`rounded-lg px-3 py-2 text-[10px] font-semibold transition ${periodoRapido === dias ? "bg-[var(--accent)] text-white" : "border border-[var(--border)] bg-[var(--surface)] text-[var(--text-secondary)] hover:border-[var(--accent)]"}`}
+                    >
+                        {dias === 365 ? "12 meses" : `${dias} dias`}
+                    </button>
+                ))}
+                <span className="ml-auto text-[9px] text-[var(--text-muted)]">Comparação automática com o período anterior de mesma duração</span>
+            </div>
 
             {inicio && fim && inicio > fim && (
                 <p
@@ -146,7 +246,7 @@ export default function Relatorios() {
 
             {dados && (
                 <>
-                    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                    <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                         {indicadores.map(item => (
                             <article
                                 key={item.titulo}
@@ -174,6 +274,40 @@ export default function Relatorios() {
                         ))}
                     </div>
 
+                    <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
+                        <div className="flex flex-wrap items-end justify-between gap-3">
+                            <div>
+                                <p className="text-[9px] font-bold uppercase tracking-[.15em] text-[var(--accent-text)]">Leitura de desempenho</p>
+                                <h2 className="mt-1 text-sm font-semibold text-[var(--text-primary)]">Comparativo com o período anterior</h2>
+                            </div>
+                            <span className="text-[9px] text-[var(--text-muted)]">Intervalos com a mesma quantidade de dias</span>
+                        </div>
+                        <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                            {comparativos.map(item => {
+                                const variacao = item.anterior === 0
+                                    ? item.atual > 0 ? "Novo movimento" : "Sem registros"
+                                    : `${item.atual > item.anterior ? "+" : ""}${(((item.atual - item.anterior) / item.anterior) * 100).toFixed(1)}%`;
+                                const cor = item.anterior === 0
+                                    ? "text-[var(--text-muted)]"
+                                    : item.atual > item.anterior
+                                        ? "text-[var(--success)]"
+                                        : item.atual < item.anterior
+                                            ? "text-rose-600"
+                                            : "text-[var(--text-muted)]";
+                                return (
+                                    <article key={item.titulo} className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-4">
+                                        <p className="text-[10px] font-medium text-[var(--text-muted)]">{item.titulo}</p>
+                                        <div className="mt-2 flex items-end justify-between gap-2">
+                                            <strong className="text-2xl font-semibold tracking-tight text-[var(--text-primary)]">{item.atual}</strong>
+                                            <span className={`text-[10px] font-bold ${cor}`}>{variacao}</span>
+                                        </div>
+                                        <p className="mt-2 text-[9px] text-[var(--text-muted)]">Anterior: {item.anterior}</p>
+                                    </article>
+                                );
+                            })}
+                        </div>
+                    </section>
+
                     <div className="grid gap-4 xl:grid-cols-[minmax(0,1.5fr)_minmax(280px,.8fr)]">
                         <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-6">
                             <div className="flex flex-wrap items-start justify-between gap-3">
@@ -182,14 +316,15 @@ export default function Relatorios() {
                                         Evolução operacional
                                     </h2>
                                     <p className="mt-1 text-[10px] text-[var(--text-muted)]">
-                                        Últimos seis meses
+                                        Evolução mensal dentro do período selecionado
                                     </p>
                                 </div>
                                 <span className="rounded-md bg-[var(--surface-tertiary)] px-2 py-1 text-[9px] font-semibold text-[var(--text-secondary)]">
                                     Série mensal
                                 </span>
                             </div>
-                            <div className="mt-6 grid grid-cols-6 gap-2 sm:gap-4">
+                            <div className="mt-6 overflow-x-auto pb-2">
+                                <div className="grid min-w-[420px] gap-2 sm:gap-4" style={{ gridTemplateColumns: `repeat(${Math.max(1, dados.evolucaoMensal.length)}, minmax(0, 1fr))` }}>
                                 {(dados.evolucaoMensal ?? []).map(item => (
                                     <div
                                         key={item.mes}
@@ -233,6 +368,7 @@ export default function Relatorios() {
                                         </span>
                                     </div>
                                 ))}
+                                </div>
                             </div>
                             <div className="mt-5 flex flex-wrap gap-x-4 gap-y-2 border-t border-[var(--border)] pt-4">
                                 {[
@@ -277,6 +413,14 @@ export default function Relatorios() {
                                         {dados.execucoesNoPeriodo}
                                     </strong>
                                 </div>
+                                <div className="flex items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+                                    <span className="text-[11px] text-[var(--text-secondary)]">Avaliações criadas</span>
+                                    <strong className="text-lg text-[var(--text-primary)]">{dados.avaliacoesCriadasNoPeriodo}</strong>
+                                </div>
+                                <div className="flex items-center justify-between gap-3 border-b border-[var(--border)] pb-3">
+                                    <span className="text-[11px] text-[var(--text-secondary)]">Treinos criados</span>
+                                    <strong className="text-lg text-[var(--text-primary)]">{dados.treinosCriadosNoPeriodo}</strong>
+                                </div>
                                 <div className="flex items-center justify-between gap-3">
                                     <span className="text-[11px] text-[var(--text-secondary)]">
                                         Alunos sem ficha técnica
@@ -285,9 +429,51 @@ export default function Relatorios() {
                                         {dados.alunosSemFichaTecnica}
                                     </strong>
                                 </div>
+                                <div className="border-t border-[var(--border)] pt-4">
+                                    <div className="flex items-center justify-between gap-3">
+                                        <span className="text-[11px] text-[var(--text-secondary)]">Cobertura de ficha técnica</span>
+                                        <strong className="text-sm text-[var(--text-primary)]">{coberturaFicha}%</strong>
+                                    </div>
+                                    <div className="mt-2 flex h-2 overflow-hidden rounded-full bg-[var(--surface-tertiary)]">
+                                        <div className="h-full bg-[var(--success)] transition-[width]" style={{ width: `${coberturaFicha}%` }} />
+                                        <div className="h-full bg-amber-500/70" style={{ width: `${100 - coberturaFicha}%` }} />
+                                    </div>
+                                    <p className="mt-2 text-[9px] text-[var(--text-muted)]">{dados.alunosComFichaTecnica} com ficha · {dados.alunosSemFichaTecnica} sem ficha</p>
+                                </div>
                             </div>
                         </section>
                     </div>
+
+                    <section className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
+                        <div className="border-b border-[var(--border)] px-5 py-4 sm:px-6">
+                            <h2 className="text-sm font-semibold text-[var(--text-primary)]">Detalhamento mensal</h2>
+                            <p className="mt-1 text-[10px] text-[var(--text-muted)]">Valores usados no gráfico do período selecionado</p>
+                        </div>
+                        <div className="overflow-x-auto">
+                            <table className="w-full min-w-[620px] text-left">
+                                <thead className="bg-[var(--surface-secondary)] text-[9px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
+                                    <tr>
+                                        <th className="px-5 py-3">Mês</th>
+                                        <th className="px-4 py-3 text-right">Alunos</th>
+                                        <th className="px-4 py-3 text-right">Avaliações</th>
+                                        <th className="px-4 py-3 text-right">Treinos</th>
+                                        <th className="px-5 py-3 text-right">Execuções</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y divide-[var(--border)]">
+                                    {dados.evolucaoMensal.map(item => (
+                                        <tr key={item.mes} className="text-[11px] text-[var(--text-secondary)]">
+                                            <td className="px-5 py-3 font-semibold text-[var(--text-primary)]">{item.mes}</td>
+                                            <td className="px-4 py-3 text-right tabular-nums">{item.alunosNovos}</td>
+                                            <td className="px-4 py-3 text-right tabular-nums">{item.avaliacoesCriadas}</td>
+                                            <td className="px-4 py-3 text-right tabular-nums">{item.treinosCriados}</td>
+                                            <td className="px-5 py-3 text-right tabular-nums">{item.execucoes}</td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    </section>
                     <p className="text-[10px] leading-5 text-[var(--text-muted)]">
                         Os indicadores de alunos, avaliações e treinos respeitam os vínculos ativos
                         do usuário. Cadastros em análise representam solicitações pendentes da

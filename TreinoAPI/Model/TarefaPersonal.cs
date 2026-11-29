@@ -8,6 +8,7 @@ public sealed class TarefaPersonal
     public Guid CriadoPorUsuarioId { get; set; }
     public string Titulo { get; set; } = string.Empty;
     public string Descricao { get; set; } = string.Empty;
+    public string ChecklistJson { get; set; } = "[]";
     public string? DicaContexto { get; set; }
     public string Categoria { get; set; } = "GERAL";
     public string Prioridade { get; set; } = "NORMAL";

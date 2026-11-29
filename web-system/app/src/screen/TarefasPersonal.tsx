@@ -41,6 +41,7 @@ export default function TarefasPersonal() {
     const isAdmin = user?.tipo === "ADMIN";
     const queryClient = useQueryClient();
     const [personalId, setPersonalId] = useState("");
+    const [responsavelTarefaId, setResponsavelTarefaId] = useState("");
     const [titulo, setTitulo] = useState("");
     const [descricao, setDescricao] = useState("");
     const [dica, setDica] = useState("");
@@ -48,6 +49,7 @@ export default function TarefasPersonal() {
     const [categoria, setCategoria] = useState("GERAL");
     const [prioridade, setPrioridade] = useState("NORMAL");
     const [dataLimite, setDataLimite] = useState("");
+    const [etapasChecklist, setEtapasChecklist] = useState<string[]>([]);
     const [erro, setErro] = useState("");
     const [config, setConfig] = useState<ConfiguracaoAcompanhamento>({
         intervaloReavaliacaoDias: 90,
@@ -65,7 +67,7 @@ export default function TarefasPersonal() {
         if (isAdmin && !personalId && personais.data?.length) setPersonalId(personais.data[0].id);
     }, [isAdmin, personalId, personais.data]);
     const tarefas = useQuery({
-        queryKey: ["extras", "tarefas", "equipe"],
+        queryKey: ["extras", "tarefas", user?.tipo, user?.usuarioId],
         queryFn: () => adminExtrasService.listarTarefas(),
         refetchInterval: 30000,
     });
@@ -91,16 +93,18 @@ export default function TarefasPersonal() {
             setDica("");
             setAlunoId("");
             setDataLimite("");
+            setEtapasChecklist([]);
             setErro("");
             await invalidar();
         },
         onError: (error: Error) => setErro(error.message),
     });
     const atualizar = useMutation({
-        mutationFn: ({ tarefa, status }: { tarefa: TarefaPersonal; status: string }) =>
+        mutationFn: ({ tarefa, status, checklist }: { tarefa: TarefaPersonal; status: string; checklist?: TarefaPersonal["checklist"] }) =>
             adminExtrasService.atualizarTarefa(tarefa.id, {
                 titulo: tarefa.titulo,
                 descricao: tarefa.descricao,
+                checklist: checklist ?? tarefa.checklist,
                 dicaContexto: tarefa.dicaContexto ?? undefined,
                 categoria: tarefa.categoria,
                 prioridade: tarefa.prioridade,
@@ -148,7 +152,7 @@ export default function TarefasPersonal() {
                         Agenda de tarefas
                     </h1>
                     <p className="mt-1.5 max-w-2xl text-[12px] leading-5 text-[var(--text-secondary)]">
-                        Uma agenda compartilhada: toda a equipe pode criar, acompanhar e concluir tarefas relacionadas aos alunos.
+                        Organize demandas simples ou divididas em etapas. Tarefas atribuídas ficam visíveis apenas para o personal responsável e para os administradores.
                     </p>
                 </div>
                 {isAdmin && (
@@ -218,10 +222,11 @@ export default function TarefasPersonal() {
                             e.preventDefault();
                             setErro("");
                             criar.mutate({
-                                personalId: undefined,
+                                personalId: isAdmin ? responsavelTarefaId || undefined : undefined,
                                 alunoId: alunoId || undefined,
                                 titulo,
                                 descricao,
+                                checklist: etapasChecklist.map(texto => texto.trim()).filter(Boolean).map(texto => ({ texto })),
                                 dicaContexto: dica || undefined,
                                 categoria,
                                 prioridade,
@@ -243,6 +248,21 @@ export default function TarefasPersonal() {
                                 className={input}
                             />
                         </label>
+                        {isAdmin && (
+                            <label className={label}>
+                                Atribuir tarefa a
+                                <select
+                                    value={responsavelTarefaId}
+                                    onChange={e => setResponsavelTarefaId(e.target.value)}
+                                    className={input}
+                                >
+                                    <option value="">Equipe inteira (sem responsável específico)</option>
+                                    {(personais.data ?? []).map(p => (
+                                        <option key={p.id} value={p.id}>{p.nome}</option>
+                                    ))}
+                                </select>
+                            </label>
+                        )}
                         <label className={label}>
                             Descrição
                             <textarea
@@ -255,6 +275,39 @@ export default function TarefasPersonal() {
                                 className={`${input} h-auto py-2.5`}
                             />
                         </label>
+                        <div className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-3">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                                <div>
+                                    <p className="text-[10px] font-bold text-[var(--text-primary)]">Checklist / etapas</p>
+                                    <p className="mt-0.5 text-[9px] text-[var(--text-muted)]">Opcional · divida tarefas maiores em passos acompanháveis</p>
+                                </div>
+                                <button
+                                    type="button"
+                                    onClick={() => setEtapasChecklist(items => items.length < 30 ? [...items, ""] : items)}
+                                    disabled={etapasChecklist.length >= 30}
+                                    className="inline-flex h-8 items-center gap-1 rounded-lg border border-[var(--border-strong)] px-2.5 text-[9px] font-semibold text-[var(--accent-text)] disabled:opacity-40"
+                                >
+                                    <BsPlusLg /> Adicionar etapa
+                                </button>
+                            </div>
+                            {etapasChecklist.length > 0 ? (
+                                <div className="mt-3 space-y-2">
+                                    {etapasChecklist.map((etapa, index) => (
+                                        <div key={index} className="flex items-center gap-2">
+                                            <span className="w-5 shrink-0 text-center text-[9px] text-[var(--text-muted)]">{index + 1}.</span>
+                                            <input
+                                                value={etapa}
+                                                onChange={e => setEtapasChecklist(items => items.map((item, i) => i === index ? e.target.value : item))}
+                                                maxLength={200}
+                                                placeholder={`Etapa ${index + 1}`}
+                                                className={input}
+                                            />
+                                            <button type="button" onClick={() => setEtapasChecklist(items => items.filter((_, i) => i !== index))} className="shrink-0 px-2 text-[9px] font-semibold text-[var(--danger)]">Remover</button>
+                                        </div>
+                                    ))}
+                                </div>
+                            ) : null}
+                        </div>
                         <label className={label}>
                             Aluno relacionado (opcional)
                             <select
@@ -425,9 +478,47 @@ export default function TarefasPersonal() {
                                 )}
                                 {isAdmin && (
                                     <p className="mt-2 text-[9px] text-[var(--text-muted)]">
-                                        Origem: {tarefa.personalNome ?? "Equipe"} · Criada por:{" "}
+                                        Responsável: {tarefa.personalNome ?? "Equipe"} · Criada por:{" "}
                                         {tarefa.criadoPor}
                                     </p>
+                                )}
+                                {tarefa.checklist.length > 0 && (
+                                    <section className="mt-4 rounded-xl border border-[var(--border)] bg-[var(--background)] p-3">
+                                        <div className="flex items-center justify-between gap-3">
+                                            <p className="text-[10px] font-bold text-[var(--text-primary)]">Progresso das etapas</p>
+                                            <span className="text-[10px] font-semibold tabular-nums text-[var(--accent-text)]">
+                                                {tarefa.checklist.filter(item => item.concluido).length}/{tarefa.checklist.length} · {tarefa.progressoPercentual}%
+                                            </span>
+                                        </div>
+                                        <div
+                                            className="mt-2 h-2 overflow-hidden rounded-full bg-[var(--surface-tertiary)]"
+                                            role="progressbar"
+                                            aria-valuemin={0}
+                                            aria-valuemax={100}
+                                            aria-valuenow={tarefa.progressoPercentual}
+                                            aria-label={`Progresso da tarefa ${tarefa.titulo}`}
+                                        >
+                                            <div className="h-full rounded-full bg-[var(--success)] transition-[width] duration-300" style={{ width: `${tarefa.progressoPercentual}%` }} />
+                                        </div>
+                                        <div className="mt-3 space-y-2">
+                                            {tarefa.checklist.map(item => (
+                                                <label key={item.id} className="flex cursor-pointer items-start gap-2 text-[10px] text-[var(--text-secondary)]">
+                                                    <input
+                                                        type="checkbox"
+                                                        checked={item.concluido}
+                                                        disabled={atualizar.isPending || tarefa.status === "CONCLUIDA" || tarefa.status === "CANCELADA"}
+                                                        onChange={() => atualizar.mutate({
+                                                            tarefa,
+                                                            status: tarefa.status === "PENDENTE" ? "EM_ANDAMENTO" : tarefa.status,
+                                                            checklist: tarefa.checklist.map(etapa => etapa.id === item.id ? { ...etapa, concluido: !etapa.concluido } : etapa),
+                                                        })}
+                                                        className="mt-0.5 accent-[var(--accent)]"
+                                                    />
+                                                    <span className={item.concluido ? "text-[var(--text-muted)] line-through" : ""}>{item.texto}</span>
+                                                </label>
+                                            ))}
+                                        </div>
+                                    </section>
                                 )}
                                 {tarefa.status !== "CONCLUIDA" && tarefa.status !== "CANCELADA" && (
                                     <div className="mt-3 flex flex-wrap gap-2 border-t border-[var(--border)] pt-3">
@@ -447,12 +538,14 @@ export default function TarefasPersonal() {
                                         )}
                                         <button
                                             type="button"
+                                            disabled={tarefa.checklist.some(item => !item.concluido)}
                                             onClick={() =>
                                                 atualizar.mutate({ tarefa, status: "CONCLUIDA" })
                                             }
-                                            className="rounded-lg bg-[var(--success-soft)] px-3 py-2 text-[10px] font-semibold text-[var(--success)]"
+                                            title={tarefa.checklist.some(item => !item.concluido) ? "Conclua todas as etapas do checklist primeiro" : "Concluir tarefa"}
+                                            className="rounded-lg bg-[var(--success-soft)] px-3 py-2 text-[10px] font-semibold text-[var(--success)] disabled:cursor-not-allowed disabled:opacity-40"
                                         >
-                                            Concluir tarefa
+                                            {tarefa.checklist.some(item => !item.concluido) ? "Conclua as etapas para finalizar" : "Concluir tarefa"}
                                         </button>
                                         <button
                                             type="button"

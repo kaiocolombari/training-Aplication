@@ -21,6 +21,7 @@ export interface AuthUser {
 export interface LoginPayload {
   email: string;
   senha: string;
+  termosVersao: string;
 }
 
 export interface AuthSessionResponse extends AuthTokens {

@@ -2,11 +2,12 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { BsActivity, BsArrowLeft, BsArrowRight, BsCheckCircle, BsPersonBadge, BsShieldCheck } from "react-icons/bs";
 import { useAuth } from "../context/authContext";
-import { ApiError } from "../service/api";
+import { ApiError, apiGet } from "../service/api";
 import { conviteService, type ConvitePublico } from "../service/conviteService";
 import TurnstileWidget from "../components/TurnstileWidget";
 
 const whatsappUrl = import.meta.env.VITE_WHATSAPP_CONTACT_URL?.trim();
+type TermsResponse = { titulo: string; versao: string; conteudo: string };
 
 export default function RegistroConvite() {
     const { token = "" } = useParams();
@@ -24,6 +25,9 @@ export default function RegistroConvite() {
     const [website, setWebsite] = useState("");
     const [erro, setErro] = useState("");
     const [enviando, setEnviando] = useState(false);
+    const [termos, setTermos] = useState<TermsResponse | null>(null);
+    const [politicaPrivacidade, setPoliticaPrivacidade] = useState<TermsResponse | null>(null);
+    const [aceitouTermos, setAceitouTermos] = useState(false);
 
     useEffect(() => {
         let ativo = true;
@@ -38,6 +42,14 @@ export default function RegistroConvite() {
         return () => { ativo = false; };
     }, [token]);
 
+    useEffect(() => {
+        let ativo = true;
+        void Promise.all([apiGet<TermsResponse>("/api/termos/ALUNO"), apiGet<TermsResponse>("/api/termos/privacidade")])
+            .then(([value, privacy]) => { if (ativo) { setTermos(value); setPoliticaPrivacidade(privacy); } })
+            .catch(() => { if (ativo) setErro("Não foi possível carregar os termos de uso. Atualize a página."); });
+        return () => { ativo = false; };
+    }, []);
+
     async function cadastrar(event: FormEvent<HTMLFormElement>) {
         event.preventDefault();
         setErro("");
@@ -49,11 +61,15 @@ export default function RegistroConvite() {
             setErro("Conclua a verificação de segurança antes de continuar.");
             return;
         }
+        if (!termos || !politicaPrivacidade || !aceitouTermos) {
+            setErro("Leia e aceite os termos de uso e a política de privacidade para criar sua conta.");
+            return;
+        }
         setEnviando(true);
         try {
             await registerStudent({
                 nomeCompleto: nome.trim(), email: email.trim(), telefone: telefone.trim() || undefined,
-                senha, tokenConvite: token, captchaToken, website,
+                senha, tokenConvite: token, captchaToken, website, termosVersao: termos.versao,
             });
             navigate("/cadastro/formulario", { replace: true });
         } catch (cause) {
@@ -98,9 +114,14 @@ export default function RegistroConvite() {
                                 <label className="block"><span className="mb-2 block text-[9px] font-bold uppercase tracking-[.15em] text-white/55">Confirmar senha</span><input type="password" required minLength={8} maxLength={128} autoComplete="new-password" value={confirmacao} onChange={e => setConfirmacao(e.target.value)} className="w-full rounded-xl border border-white/10 bg-black/20 px-4 py-3.5 text-sm outline-none focus:border-[#c8ef73]/60" placeholder="Repita sua senha"/></label>
                             </div>
                             <label className="absolute -left-[10000px] top-auto h-px w-px overflow-hidden" aria-hidden="true">Website<input tabIndex={-1} autoComplete="off" value={website} onChange={e => setWebsite(e.target.value)}/></label>
+                            <div className="rounded-xl border border-white/10 bg-black/15 p-4">
+                                <details><summary className="cursor-pointer text-[10px] font-bold text-[#c8ef73]">Ler termos de uso do aluno</summary><p className="mt-3 whitespace-pre-line text-[9px] leading-5 text-white/65">{termos?.conteudo ?? "Carregando termos..."}</p></details>
+                                <details className="mt-3"><summary className="cursor-pointer text-[10px] font-bold text-[#c8ef73]">Ler política de privacidade</summary><p className="mt-3 whitespace-pre-line text-[9px] leading-5 text-white/65">{politicaPrivacidade?.conteudo ?? "Carregando política..."}</p></details>
+                                <label className="mt-4 flex cursor-pointer items-start gap-3 text-[9px] leading-5 text-white/65"><input type="checkbox" checked={aceitouTermos} onChange={event => setAceitouTermos(event.target.checked)} className="mt-1 accent-[#c8ef73]"/>Li e concordo com os termos de uso e a política de privacidade.</label>
+                            </div>
                             <div className="rounded-xl border border-white/10 bg-black/15 p-3"><TurnstileWidget key={captchaInstance} action="student_register" onToken={setCaptchaToken}/></div>
                             {erro && <p role="alert" className="rounded-xl border border-rose-300/20 bg-rose-300/5 px-4 py-3 text-xs text-rose-200">{erro}</p>}
-                            <button type="submit" disabled={enviando || !captchaToken} className="flex w-full items-center justify-center gap-3 rounded-xl bg-[#c8ef73] px-5 py-4 text-xs font-black text-[#17211b] transition hover:bg-[#d8f69c] disabled:cursor-not-allowed disabled:opacity-50">{enviando ? "Criando acesso..." : "Criar minha conta"}<BsArrowRight size={16}/></button>
+                            <button type="submit" disabled={enviando || !captchaToken || !termos || !politicaPrivacidade || !aceitouTermos} className="flex w-full items-center justify-center gap-3 rounded-xl bg-[#c8ef73] px-5 py-4 text-xs font-black text-[#17211b] transition hover:bg-[#d8f69c] disabled:cursor-not-allowed disabled:opacity-50">{enviando ? "Criando acesso..." : "Criar minha conta"}<BsArrowRight size={16}/></button>
                             <p className="text-center text-[9px] leading-5 text-white/30">Após criar a conta, você preencherá o formulário de avaliação. O acesso aos treinos será liberado após análise da equipe.</p>
                         </form>
                     </div>

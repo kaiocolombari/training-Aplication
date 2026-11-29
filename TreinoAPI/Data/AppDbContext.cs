@@ -22,6 +22,8 @@ public class AppDbContext : DbContext
     public DbSet<ConversaEquipe> ConversasEquipe { get; set; }
     public DbSet<MensagemEquipe> MensagensEquipe { get; set; }
     public DbSet<MensagemAnexo> MensagensAnexos { get; set; }
+    public DbSet<DenunciaConversa> DenunciasConversas { get; set; }
+    public DbSet<TermoAceite> TermosAceites { get; set; }
     public DbSet<NotificacaoUsuario> NotificacoesUsuarios { get; set; }
     public DbSet<TokenPushUsuario> TokensPushUsuarios { get; set; }
     public DbSet<AvisoGlobal> AvisosGlobais { get; set; }
@@ -49,6 +51,8 @@ public class AppDbContext : DbContext
     public DbSet<ExercicioCatalogo> ExerciciosCatalogo { get; set; }
     public DbSet<ExercicioSinonimo> ExerciciosSinonimos { get; set; }
     public DbSet<VideoExercicio> VideosExercicios { get; set; }
+    public DbSet<ImagemExercicio> ImagensExercicios { get; set; }
+    public DbSet<SugestaoExercicio> SugestoesExercicios { get; set; }
     public DbSet<DiaTreino> DiaTreinos { get; set; }
     public DbSet<Periodizacao> Periodizacoes { get; set; }
     public DbSet<PeriodizacaoSemana> PeriodizacaoSemanas { get; set; }
@@ -60,6 +64,31 @@ public class AppDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<DenunciaConversa>()
+            .Property(item => item.HistoricoJson).HasColumnType("jsonb");
+        modelBuilder.Entity<DenunciaConversa>()
+            .HasIndex(item => new { item.Status, item.CriadaEmUtc });
+        modelBuilder.Entity<DenunciaConversa>()
+            .HasIndex(item => new { item.ConversaId, item.DenuncianteUsuarioId });
+        modelBuilder.Entity<TermoAceite>()
+            .HasIndex(item => new { item.UsuarioId, item.TipoUsuario, item.Versao }).IsUnique();
+        modelBuilder.Entity<TermoAceite>()
+            .Property(item => item.UserAgent).HasMaxLength(500);
+        modelBuilder.Entity<TermoAceite>()
+            .Property(item => item.EnderecoIp).HasMaxLength(64);
+        modelBuilder.Entity<ImagemExercicio>()
+            .Property(item => item.UrlExterna).HasMaxLength(1000);
+        modelBuilder.Entity<ImagemExercicio>()
+            .Property(item => item.DescricaoEtapa).HasMaxLength(2000);
+        modelBuilder.Entity<ImagemExercicio>()
+            .Property(item => item.Fonte).HasMaxLength(500);
+        modelBuilder.Entity<ImagemExercicio>()
+            .HasIndex(item => new { item.ExercicioCatalogoId, item.Ordem });
+        modelBuilder.Entity<ImagemExercicio>()
+            .HasIndex(item => new { item.ExercicioCatalogoId, item.UrlExterna }).IsUnique();
+        modelBuilder.Entity<ImagemExercicio>()
+            .HasOne(item => item.ExercicioCatalogo).WithMany(exercicio => exercicio.Imagens)
+            .HasForeignKey(item => item.ExercicioCatalogoId).OnDelete(DeleteBehavior.Cascade);
         modelBuilder.Entity<Personal>()
         .HasOne(p => p.Usuario)
         .WithOne(u => u.Personal)
@@ -230,10 +259,31 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<FeedbackAluno>()
             .HasIndex(f => new { f.AlunoId, f.CriadoEm });
 
+        modelBuilder.Entity<SugestaoExercicio>()
+            .Property(s => s.Nome).HasMaxLength(160);
+        modelBuilder.Entity<SugestaoExercicio>()
+            .Property(s => s.NomeNormalizado).HasMaxLength(180);
+        modelBuilder.Entity<SugestaoExercicio>()
+            .Property(s => s.Status).HasMaxLength(20);
+        modelBuilder.Entity<SugestaoExercicio>()
+            .Property(s => s.ObservacaoAvaliacao).HasMaxLength(1000);
+        modelBuilder.Entity<SugestaoExercicio>()
+            .Property(s => s.SinonimosJson).HasColumnType("jsonb");
+        modelBuilder.Entity<SugestaoExercicio>()
+            .HasOne(s => s.SugeridoPor).WithMany().HasForeignKey(s => s.SugeridoPorUsuarioId)
+            .OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<SugestaoExercicio>()
+            .HasOne(s => s.AvaliadoPor).WithMany().HasForeignKey(s => s.AvaliadoPorUsuarioId)
+            .OnDelete(DeleteBehavior.SetNull);
+        modelBuilder.Entity<SugestaoExercicio>()
+            .HasIndex(s => new { s.Status, s.CriadoEmUtc });
+
         modelBuilder.Entity<TarefaPersonal>()
             .Property(t => t.Titulo).HasMaxLength(140);
         modelBuilder.Entity<TarefaPersonal>()
             .Property(t => t.Descricao).HasMaxLength(3000);
+        modelBuilder.Entity<TarefaPersonal>()
+            .Property(t => t.ChecklistJson).HasColumnType("jsonb").HasDefaultValueSql("'[]'::jsonb");
         modelBuilder.Entity<TarefaPersonal>()
             .Property(t => t.DicaContexto).HasMaxLength(1500);
         modelBuilder.Entity<TarefaPersonal>()
@@ -649,6 +699,8 @@ public class AppDbContext : DbContext
             .Property(e => e.FonteDados).HasMaxLength(160);
         modelBuilder.Entity<ExercicioCatalogo>()
             .Property(e => e.LicencaDados).HasMaxLength(40);
+        modelBuilder.Entity<ExercicioCatalogo>()
+            .Property(e => e.Etapas).HasColumnType("jsonb").HasDefaultValueSql("'[]'::jsonb");
         modelBuilder.Entity<ExercicioCatalogo>()
             .HasIndex(e => e.CodigoFonte).IsUnique().HasFilter("\"CodigoFonte\" IS NOT NULL");
         modelBuilder.Entity<ExercicioCatalogo>()

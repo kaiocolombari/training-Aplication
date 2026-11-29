@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { ArrowLeft, ChevronRight, MessageCircle, UserRound } from "lucide-react-native";
 import { Text, View } from "react-native";
 
@@ -8,6 +8,7 @@ import { TeamSkeleton } from "@/components/Skeletons";
 
 export default function ConversationsScreen() {
   const { data, isLoading } = useStudentData();
+  const { mensagemInicial } = useLocalSearchParams<{ mensagemInicial?: string }>();
 
   return (
     <AppScreen>
@@ -24,6 +25,7 @@ export default function ConversationsScreen() {
             destinatarioId: personal.outroUsuarioId,
             nome: personal.outroUsuarioNome,
             conversaId: personal.conversaId ?? "",
+            mensagemInicial: mensagemInicial ?? "",
           } })}
           className="mb-3 flex-row items-center gap-3 rounded-[22px] border border-line bg-white p-4 active:opacity-70"
         >

@@ -2,7 +2,7 @@ import { router, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import * as DocumentPicker from "expo-document-picker";
-import { ArrowLeft, Check, CheckCheck, Paperclip, RefreshCw, Send } from "lucide-react-native";
+import { ArrowLeft, Check, CheckCheck, Flag, Paperclip, RefreshCw, Send } from "lucide-react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import { useAuth } from "@/context/AuthContext";
@@ -22,11 +22,11 @@ const ALLOWED_FILE_TYPES = [
 ];
 
 export default function MessagesScreen() {
-  const params = useLocalSearchParams<{ destinatarioId: string; nome: string; conversaId?: string }>();
+  const params = useLocalSearchParams<{ destinatarioId: string; nome: string; conversaId?: string; mensagemInicial?: string }>();
   const { user } = useAuth();
   const [conversationId, setConversationId] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState(params.mensagemInicial ?? "");
   const [isLoading, setIsLoading] = useState(true);
   const [isSending, setIsSending] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
@@ -236,6 +236,25 @@ export default function MessagesScreen() {
     }
   }
 
+  function reportConversation() {
+    if (!conversationId) return;
+    Alert.alert("Denunciar conversa", "O histórico desta conversa será encaminhado exclusivamente aos administradores para análise. Escolha o motivo:", [
+      { text: "Cancelar", style: "cancel" },
+      { text: "Conduta ou ofensa", onPress: () => sendReport("CONDUTA") },
+      { text: "Privacidade", onPress: () => sendReport("PRIVACIDADE") },
+    ]);
+  }
+
+  async function sendReport(motivo: string) {
+    if (!conversationId) return;
+    try {
+      await communicationService.reportConversation(conversationId, motivo);
+      Alert.alert("Denúncia enviada", "A equipe administrativa recebeu o histórico para análise.");
+    } catch (cause) {
+      Alert.alert("Não foi possível denunciar", cause instanceof Error ? cause.message : "Tente novamente.");
+    }
+  }
+
   return (
     <SafeAreaView edges={["top", "bottom"]} className="flex-1 bg-[#F3F1EB]">
       <View className="flex-row items-center border-b border-line bg-white px-4 py-3">
@@ -246,6 +265,7 @@ export default function MessagesScreen() {
           {isTyping ? <Text className="mt-0.5 text-[9px] font-bold text-[#647B4D]">Digitando...</Text> : null}
         </View>
         <Pressable onPress={() => void loadMessages()} className="h-10 w-10 items-center justify-center rounded-full bg-[#F3F1EB]"><RefreshCw color="#526447" size={16} /></Pressable>
+        {conversationId ? <Pressable accessibilityLabel="Denunciar conversa" onPress={reportConversation} className="ml-2 h-10 w-10 items-center justify-center rounded-full bg-[#F8EAE6]"><Flag color="#9A4F43" size={16} /></Pressable> : null}
       </View>
 
       <KeyboardAvoidingView className="flex-1" behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={8}>

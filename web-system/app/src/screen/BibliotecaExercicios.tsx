@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useAuth } from "../context/authContext";
 import {
     BsArrowClockwise,
     BsCheck2,
@@ -17,10 +18,29 @@ import {
     resolverUrlVideo,
     type ExercicioCatalogo,
     type SalvarExercicioCatalogo,
+    type SugestaoExercicio,
 } from "../service/exercicioCatalogoService";
 
 const inputClass = "w-full rounded-xl border border-[var(--border-strong)] bg-[var(--input-bg)] px-3 py-2.5 text-[12px] text-[var(--text-primary)] outline-none transition focus:border-[var(--accent)] focus:ring-2 focus:ring-[var(--accent)]/15";
 const labelClass = "mb-1.5 block text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--text-muted)]";
+
+type FiltroMidia = "TODOS" | "VIDEO" | "SEQUENCIA_FOTOS" | "APENAS_FOTOS" | "SEM_MIDIA";
+
+function classificarMidia(item: ExercicioCatalogo): Exclude<FiltroMidia, "TODOS"> {
+    const videos = item.videos?.length ?? 0;
+    const imagens = item.imagens?.length ?? 0;
+    if (videos > 0) return "VIDEO";
+    if (imagens > 1) return "SEQUENCIA_FOTOS";
+    if (imagens === 1) return "APENAS_FOTOS";
+    return "SEM_MIDIA";
+}
+
+const rotulosMidia: Record<Exclude<FiltroMidia, "TODOS">, string> = {
+    VIDEO: "Com vídeo",
+    SEQUENCIA_FOTOS: "Sequência de fotos",
+    APENAS_FOTOS: "Somente uma foto",
+    SEM_MIDIA: "Sem mídia",
+};
 
 const formVazio: SalvarExercicioCatalogo = {
     nome: "",
@@ -37,9 +57,13 @@ function mensagemErro(error: unknown) {
 }
 
 export default function BibliotecaExercicios() {
+    const { user } = useAuth();
+    const isAdmin = user?.tipo === "ADMIN";
     const [exercicios, setExercicios] = useState<ExercicioCatalogo[]>([]);
+    const [sugestoes, setSugestoes] = useState<SugestaoExercicio[]>([]);
     const [consulta, setConsulta] = useState("");
     const [grupoSelecionado, setGrupoSelecionado] = useState("TODOS");
+    const [midiaSelecionada, setMidiaSelecionada] = useState<FiltroMidia>("TODOS");
     const [selecionadoId, setSelecionadoId] = useState("");
     const [carregando, setCarregando] = useState(true);
     const [erro, setErro] = useState("");
@@ -60,30 +84,39 @@ export default function BibliotecaExercicios() {
         setCarregando(true);
         setErro("");
         try {
-            const resultado = await exercicioCatalogoService.listar("");
+            const [resultado, pendentes] = await Promise.all([
+                exercicioCatalogoService.listar(""),
+                isAdmin ? exercicioCatalogoService.listarSugestoes() : Promise.resolve([]),
+            ]);
             setExercicios(resultado);
+            setSugestoes(pendentes);
             setSelecionadoId((atual) => resultado.some(item => item.id === atual) ? atual : resultado[0]?.id ?? "");
         } catch (error) {
             setErro(mensagemErro(error));
         } finally {
             setCarregando(false);
         }
-    }, []);
+    }, [isAdmin]);
 
     useEffect(() => {
         void carregar();
     }, [carregar]);
 
     const gruposMusculares = useMemo(() => [...new Set(exercicios.map(item => item.grupoMuscular?.trim()).filter((item): item is string => Boolean(item)))].sort((a, b) => a.localeCompare(b, "pt-BR")), [exercicios]);
+    const contagemMidia = useMemo(() => exercicios.reduce((contagem, item) => {
+        contagem[classificarMidia(item)] += 1;
+        return contagem;
+    }, { VIDEO: 0, SEQUENCIA_FOTOS: 0, APENAS_FOTOS: 0, SEM_MIDIA: 0 }), [exercicios]);
     const exerciciosVisiveis = useMemo(() => {
         const termo = consulta.trim().toLocaleLowerCase("pt-BR");
         return exercicios.filter(item => {
             const correspondeGrupo = grupoSelecionado === "TODOS"
                 || (grupoSelecionado === "SEM_GRUPO" ? !item.grupoMuscular?.trim() : item.grupoMuscular?.trim() === grupoSelecionado);
+            const correspondeMidia = midiaSelecionada === "TODOS" || classificarMidia(item) === midiaSelecionada;
             const texto = [item.nome, item.grupoMuscular, item.equipamento, ...item.sinonimos].filter(Boolean).join(" ").toLocaleLowerCase("pt-BR");
-            return correspondeGrupo && (!termo || texto.includes(termo));
+            return correspondeGrupo && correspondeMidia && (!termo || texto.includes(termo));
         });
-    }, [consulta, exercicios, grupoSelecionado]);
+    }, [consulta, exercicios, grupoSelecionado, midiaSelecionada]);
 
     const selecionado = useMemo(
         () => exercicios.find(item => item.id === selecionadoId) ?? null,
@@ -124,6 +157,14 @@ export default function BibliotecaExercicios() {
             sinonimos: textoSinonimos.split(/[\n,;]/).map(value => value.trim()).filter(Boolean),
         };
         try {
+            if (!isAdmin) {
+                await exercicioCatalogoService.sugerir(payload);
+                setEditorAberto(false);
+                setSucesso("Sugestão enviada para análise do administrador.");
+                setForm(formVazio);
+                setTextoSinonimos("");
+                return;
+            }
             const salvo = editandoId
                 ? await exercicioCatalogoService.atualizar(editandoId, payload)
                 : await exercicioCatalogoService.criar(payload);
@@ -135,6 +176,21 @@ export default function BibliotecaExercicios() {
             setErro(mensagemErro(error));
         } finally {
             setEnviando(false);
+        }
+    }
+
+    async function avaliarSugestao(id: string, decisao: "APROVAR" | "REJEITAR") {
+        const observacao = decisao === "REJEITAR"
+            ? window.prompt("Motivo da rejeição (opcional):") ?? undefined
+            : undefined;
+        if (decisao === "REJEITAR" && observacao === undefined) return;
+        setErro("");
+        try {
+            await exercicioCatalogoService.avaliarSugestao(id, decisao, observacao);
+            setSucesso(decisao === "APROVAR" ? "Exercício aprovado e adicionado ao catálogo." : "Sugestão rejeitada.");
+            await carregar();
+        } catch (error) {
+            setErro(mensagemErro(error));
         }
     }
 
@@ -221,16 +277,50 @@ export default function BibliotecaExercicios() {
                         Biblioteca de exercícios
                     </h1>
                     <p className="mt-2 max-w-2xl text-[12px] leading-5 text-[var(--text-secondary)]">
-                        Centralize nomes, sinônimos e demonstrações. Quando o exercício for escrito na prescrição,
-                        o catálogo ajuda a reconhecer o movimento e entregar o vídeo certo no mobile.
+                        {isAdmin
+                            ? "Revise sugestões da equipe, gerencie o catálogo oficial e mantenha as demonstrações disponíveis para o mobile."
+                            : "Consulte o catálogo oficial e envie sugestões de novos exercícios. Cada sugestão será avaliada por um administrador antes de entrar na biblioteca."}
                     </p>
                 </div>
                 <button type="button" onClick={abrirNovo} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 text-[11px] font-bold text-white transition hover:brightness-110">
-                    <BsPlusLg /> Novo exercício
+                    <BsPlusLg /> {isAdmin ? "Novo exercício" : "Sugerir exercício"}
                 </button>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            {isAdmin && sugestoes.length > 0 ? (
+                <section className="rounded-2xl border border-amber-500/25 bg-[var(--surface)] p-4 sm:p-5">
+                    <div className="flex items-center justify-between gap-3">
+                        <div>
+                            <p className="text-[9px] font-bold uppercase tracking-[0.15em] text-amber-700">Moderação do catálogo</p>
+                            <h2 className="mt-1 text-base font-semibold text-[var(--text-primary)]">Sugestões aguardando análise</h2>
+                        </div>
+                        <span className="rounded-full bg-amber-500/10 px-3 py-1 text-[10px] font-bold text-amber-700">{sugestoes.length} pendentes</span>
+                    </div>
+                    <div className="mt-4 grid gap-3 lg:grid-cols-2">
+                        {sugestoes.map(sugestao => (
+                            <article key={sugestao.id} className="rounded-xl border border-[var(--border)] bg-[var(--background)] p-4">
+                                <div className="flex items-start justify-between gap-3">
+                                    <div className="min-w-0">
+                                        <h3 className="text-[13px] font-bold text-[var(--text-primary)]">{sugestao.nome}</h3>
+                                        <p className="mt-1 text-[10px] text-[var(--text-muted)]">Sugerido por {sugestao.nomeSugeridoPor || sugestao.emailSugeridoPor || "Personal da equipe"}</p>
+                                    </div>
+                                    <span className="shrink-0 rounded-md bg-amber-500/10 px-2 py-1 text-[9px] font-bold text-amber-700">Pendente</span>
+                                </div>
+                                <p className="mt-3 text-[10px] text-[var(--text-secondary)]">{[sugestao.grupoMuscular, sugestao.equipamento, sugestao.dificuldade].filter(Boolean).join(" · ") || "Sem classificação"}</p>
+                                {sugestao.descricao ? <p className="mt-2 text-[10px] leading-4 text-[var(--text-secondary)]">{sugestao.descricao}</p> : null}
+                                {sugestao.sinonimos.length ? <p className="mt-2 text-[9px] text-[var(--text-muted)]">Sinônimos: {sugestao.sinonimos.join(", ")}</p> : null}
+                                {sugestao.instrucoes ? <details className="mt-2 text-[10px] text-[var(--text-secondary)]"><summary className="cursor-pointer font-semibold">Orientações de execução</summary><p className="mt-2 whitespace-pre-wrap">{sugestao.instrucoes}</p></details> : null}
+                                <div className="mt-4 flex flex-wrap justify-end gap-2">
+                                    <button type="button" onClick={() => void avaliarSugestao(sugestao.id, "REJEITAR")} className="rounded-lg border border-red-500/25 px-3 py-2 text-[9px] font-bold text-red-600 hover:bg-red-500/10">Rejeitar</button>
+                                    <button type="button" onClick={() => void avaliarSugestao(sugestao.id, "APROVAR")} className="rounded-lg bg-emerald-600 px-3 py-2 text-[9px] font-bold text-white hover:bg-emerald-700">Aprovar e adicionar</button>
+                                </div>
+                            </article>
+                        ))}
+                    </div>
+                </section>
+            ) : null}
+
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
                 <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
                     <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-[var(--text-muted)]">Exercícios</p>
                     <p className="mt-1 text-2xl font-semibold tabular-nums text-[var(--text-primary)]">{exercicios.length}</p>
@@ -240,12 +330,16 @@ export default function BibliotecaExercicios() {
                     <p className="mt-1 text-2xl font-semibold tabular-nums text-[var(--text-primary)]">{exercicios.filter(item => item.videos.length > 0).length}</p>
                 </div>
                 <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-                    <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-[var(--text-muted)]">Vídeos disponíveis</p>
-                    <p className="mt-1 text-2xl font-semibold tabular-nums text-[var(--text-primary)]">{exercicios.reduce((total, item) => total + item.videos.length, 0)}</p>
+                    <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-[var(--text-muted)]">Sequência de fotos</p>
+                    <p className="mt-1 text-2xl font-semibold tabular-nums text-[var(--text-primary)]">{contagemMidia.SEQUENCIA_FOTOS}</p>
                 </div>
                 <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
-                    <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-[var(--text-muted)]">Sem demonstração</p>
-                    <p className="mt-1 text-2xl font-semibold tabular-nums text-[var(--text-primary)]">{exercicios.filter(item => item.videos.length === 0).length}</p>
+                    <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-[var(--text-muted)]">Somente uma foto</p>
+                    <p className="mt-1 text-2xl font-semibold tabular-nums text-[var(--text-primary)]">{contagemMidia.APENAS_FOTOS}</p>
+                </div>
+                <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
+                    <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-[var(--text-muted)]">Sem mídia</p>
+                    <p className="mt-1 text-2xl font-semibold tabular-nums text-[var(--text-primary)]">{contagemMidia.SEM_MIDIA}</p>
                 </div>
             </div>
 
@@ -273,6 +367,16 @@ export default function BibliotecaExercicios() {
                                 {gruposMusculares.map(grupo => <option key={grupo} value={grupo}>{grupo}</option>)}
                             </select>
                         </label>
+                        <label className="mt-3 block">
+                            <span className={labelClass}>Filtrar por demonstração</span>
+                            <select value={midiaSelecionada} onChange={event => setMidiaSelecionada(event.target.value as FiltroMidia)} className={inputClass}>
+                                <option value="TODOS">Todos os tipos de mídia</option>
+                                <option value="VIDEO">Com vídeo ({contagemMidia.VIDEO})</option>
+                                <option value="SEQUENCIA_FOTOS">Com sequência de fotos ({contagemMidia.SEQUENCIA_FOTOS})</option>
+                                <option value="APENAS_FOTOS">Somente uma foto ({contagemMidia.APENAS_FOTOS})</option>
+                                <option value="SEM_MIDIA">Sem mídia ({contagemMidia.SEM_MIDIA})</option>
+                            </select>
+                        </label>
                         <div className="mt-3 flex items-center justify-between">
                             <span className="text-[9px] font-bold uppercase tracking-[0.12em] text-[var(--text-muted)]">{exerciciosVisiveis.length} de {exercicios.length} exercícios</span>
                             <button type="button" onClick={() => void carregar()} className="inline-flex items-center gap-1 text-[10px] font-semibold text-[var(--accent-text)]"><BsArrowClockwise /> Atualizar</button>
@@ -290,7 +394,7 @@ export default function BibliotecaExercicios() {
                             >
                                 <div className="flex items-start justify-between gap-2">
                                     <span className="min-w-0 text-[12px] font-bold text-[var(--text-primary)]">{item.nome}</span>
-                                    <span className={`shrink-0 rounded-md px-2 py-1 text-[9px] font-bold ${item.videos.length ? "bg-emerald-500/10 text-emerald-700" : "bg-[var(--row-hover)] text-[var(--text-muted)]"}`}>{item.videos.length ? `${item.videos.length} vídeo(s)` : "Sem vídeo"}</span>
+                                    <span className={`shrink-0 rounded-md px-2 py-1 text-[9px] font-bold ${classificarMidia(item) === "VIDEO" ? "bg-emerald-500/10 text-emerald-700" : classificarMidia(item) === "SEM_MIDIA" ? "bg-[var(--row-hover)] text-[var(--text-muted)]" : "bg-sky-500/10 text-sky-700"}`}>{rotulosMidia[classificarMidia(item)]}</span>
                                 </div>
                                 <div className="mt-2 flex items-center justify-between gap-2 text-[10px] text-[var(--text-muted)]">
                                     <span className="truncate">{item.grupoMuscular || "Grupo não definido"}{item.equipamento ? ` · ${item.equipamento}` : ""}</span>
@@ -301,8 +405,8 @@ export default function BibliotecaExercicios() {
                             <div className="px-5 py-12 text-center">
                                 <BsCollectionPlay className="mx-auto text-2xl text-[var(--text-muted)]" />
                                 <p className="mt-3 text-[12px] font-bold text-[var(--text-primary)]">Nenhum exercício encontrado</p>
-                                <p className="mt-1 text-[10px] text-[var(--text-muted)]">Tente outro nome, selecione outra região muscular ou cadastre um novo movimento.</p>
-                                <button type="button" onClick={abrirNovo} className="mt-4 text-[10px] font-bold text-[var(--accent-text)]">Cadastrar exercício</button>
+                                <p className="mt-1 text-[10px] text-[var(--text-muted)]">Tente outro nome ou combinação de filtros, ou cadastre um novo movimento.</p>
+                                <button type="button" onClick={abrirNovo} className="mt-4 text-[10px] font-bold text-[var(--accent-text)]">{isAdmin ? "Cadastrar exercício" : "Sugerir exercício"}</button>
                             </div>
                         )}
                     </div>
@@ -318,9 +422,9 @@ export default function BibliotecaExercicios() {
                                         <h2 className="mt-1 text-xl font-semibold tracking-[-0.03em] text-[var(--text-primary)]">{selecionado.nome}</h2>
                                         <p className="mt-1 text-[10px] text-[var(--text-muted)]">{[selecionado.grupoMuscular, selecionado.equipamento, selecionado.dificuldade].filter(Boolean).join(" · ") || "Complete os dados para enriquecer a identificação."}</p>
                                     </div>
-                                    <button type="button" onClick={() => abrirEdicao(selecionado)} className="inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-lg border border-[var(--border-strong)] px-3 text-[10px] font-bold text-[var(--text-secondary)] transition hover:bg-[var(--row-hover)]">
+                                    {isAdmin ? <button type="button" onClick={() => abrirEdicao(selecionado)} className="inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-lg border border-[var(--border-strong)] px-3 text-[10px] font-bold text-[var(--text-secondary)] transition hover:bg-[var(--row-hover)]">
                                         <BsPencil /> Editar dados
-                                    </button>
+                                    </button> : null}
                                 </div>
                                 {selecionado.sinonimos.length ? (
                                     <div className="mt-4 flex flex-wrap gap-1.5">
@@ -328,6 +432,7 @@ export default function BibliotecaExercicios() {
                                     </div>
                                 ) : <p className="mt-3 text-[10px] text-[var(--text-muted)]">Adicione sinônimos usados pela equipe para melhorar a identificação automática.</p>}
                                 {selecionado.instrucoes ? <p className="mt-4 whitespace-pre-wrap text-[11px] leading-5 text-[var(--text-secondary)]">{selecionado.instrucoes}</p> : null}
+                                {selecionado.etapas?.length ? <ol className="mt-4 space-y-2 border-t border-[var(--border)] pt-4">{selecionado.etapas.map((etapa, index) => <li key={`${index}-${etapa.slice(0, 24)}`} className="flex gap-2 text-[10px] leading-5 text-[var(--text-secondary)]"><span className="font-extrabold text-[var(--accent-text)]">{index + 1}.</span><span>{etapa}</span></li>)}</ol> : null}
                             </div>
 
                             <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5">
@@ -363,8 +468,8 @@ export default function BibliotecaExercicios() {
                                                     </div>
                                                     {video.fonte ? <p className="mt-2 break-all text-[9px] text-[var(--text-muted)]">{video.fonte}</p> : null}
                                                     <div className="mt-3 flex flex-wrap gap-2">
-                                                        {!video.principal ? <button type="button" onClick={() => void definirPrincipal(video.id)} className="rounded-lg border border-[var(--border-strong)] px-2.5 py-1.5 text-[9px] font-bold text-[var(--text-secondary)] hover:bg-[var(--row-hover)]">Definir principal</button> : null}
-                                                        <button type="button" onClick={() => void excluirVideo(video.id)} className="inline-flex items-center gap-1 rounded-lg border border-red-500/20 px-2.5 py-1.5 text-[9px] font-bold text-red-600 hover:bg-red-500/10"><BsTrash3 /> Remover</button>
+                                                        {isAdmin && !video.principal ? <button type="button" onClick={() => void definirPrincipal(video.id)} className="rounded-lg border border-[var(--border-strong)] px-2.5 py-1.5 text-[9px] font-bold text-[var(--text-secondary)] hover:bg-[var(--row-hover)]">Definir principal</button> : null}
+                                                        {isAdmin ? <button type="button" onClick={() => void excluirVideo(video.id)} className="inline-flex items-center gap-1 rounded-lg border border-red-500/20 px-2.5 py-1.5 text-[9px] font-bold text-red-600 hover:bg-red-500/10"><BsTrash3 /> Remover</button> : null}
                                                     </div>
                                                 </div>
                                             </div>
@@ -377,9 +482,37 @@ export default function BibliotecaExercicios() {
                                         <p className="mt-1 text-[10px] text-[var(--text-muted)]">Adicione uma demonstração própria ou licenciada abaixo.</p>
                                     </div>
                                 )}
+                                <div className="mt-5 border-t border-[var(--border)] pt-5">
+                                    <div className="flex items-center justify-between gap-3">
+                                        <div>
+                                            <h3 className="text-[13px] font-bold text-[var(--text-primary)]">Sequência de fotos</h3>
+                                            <p className="mt-1 text-[10px] text-[var(--text-muted)]">Imagens de referência em ordem, com instruções de cada etapa quando disponíveis.</p>
+                                        </div>
+                                        <span className="rounded-lg bg-[var(--row-hover)] px-2.5 py-1 text-[10px] font-bold text-[var(--text-secondary)]">{selecionado.imagens?.length ?? 0}</span>
+                                    </div>
+                                    {selecionado.imagens?.length ? (
+                                        <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                                            {[...selecionado.imagens].sort((a, b) => a.ordem - b.ordem).map((imagem, index) => (
+                                                <figure key={imagem.id} className="overflow-hidden rounded-xl border border-[var(--border)] bg-[var(--background)]">
+                                                    <img src={imagem.url} alt={`${selecionado.nome} — etapa ${index + 1}`} loading="lazy" referrerPolicy="no-referrer" className="aspect-[4/3] w-full bg-[var(--row-hover)] object-contain" />
+                                                    <figcaption className="space-y-1 p-3">
+                                                        <p className="text-[10px] font-bold text-[var(--text-primary)]">Etapa {index + 1} · {imagem.titulo}</p>
+                                                        {imagem.descricaoEtapa ? <p className="text-[10px] leading-5 text-[var(--text-secondary)]">{imagem.descricaoEtapa}</p> : null}
+                                                        <p className="text-[9px] text-[var(--text-muted)]">{imagem.origem} · {imagem.licenca}</p>
+                                                        {imagem.fonte ? <a href={imagem.fonte} target="_blank" rel="noreferrer" className="inline-block text-[9px] font-semibold text-[var(--accent-text)] underline">Ver fonte e licença</a> : null}
+                                                    </figcaption>
+                                                </figure>
+                                            ))}
+                                        </div>
+                                    ) : (
+                                        <div className="mt-4 rounded-xl border border-dashed border-[var(--border-strong)] px-4 py-6 text-center">
+                                            <p className="text-[10px] text-[var(--text-muted)]">Ainda não há fotos vinculadas a este exercício.</p>
+                                        </div>
+                                    )}
+                                </div>
                             </div>
 
-                            <form onSubmit={enviarVideo} className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5">
+                            {isAdmin ? <form onSubmit={enviarVideo} className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5">
                                 <div className="flex items-center gap-2">
                                     <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-text)]"><BsUpload /></span>
                                     <div>
@@ -421,7 +554,7 @@ export default function BibliotecaExercicios() {
                                         {enviando ? <BsArrowClockwise className="animate-spin" /> : <BsUpload />} Enviar vídeo
                                     </button>
                                 </div>
-                            </form>
+                            </form> : null}
                         </>
                     ) : (
                         <div className="flex min-h-[420px] flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--surface)] p-8 text-center">
@@ -439,7 +572,7 @@ export default function BibliotecaExercicios() {
                         <div className="flex items-start justify-between gap-3">
                             <div>
                                 <p className="text-[9px] font-bold uppercase tracking-[0.16em] text-[var(--accent-text)]">Catálogo central</p>
-                                <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">{editandoId ? "Editar exercício" : "Novo exercício"}</h2>
+                                <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">{editandoId ? "Editar exercício" : isAdmin ? "Novo exercício oficial" : "Sugerir novo exercício"}</h2>
                             </div>
                             <button type="button" onClick={() => setEditorAberto(false)} className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-[var(--row-hover)]"><BsX size={18} /></button>
                         </div>
@@ -482,7 +615,7 @@ export default function BibliotecaExercicios() {
                         <div className="mt-5 flex flex-col-reverse justify-end gap-2 border-t border-[var(--border)] pt-4 sm:flex-row">
                             <button type="button" onClick={() => setEditorAberto(false)} className="h-10 rounded-xl border border-[var(--border-strong)] px-4 text-[10px] font-bold text-[var(--text-secondary)]">Cancelar</button>
                             <button type="submit" disabled={enviando} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-[var(--accent)] px-4 text-[10px] font-bold text-white disabled:opacity-50">
-                                {enviando ? <BsArrowClockwise className="animate-spin" /> : <BsCheck2 />} Salvar exercício
+                                {enviando ? <BsArrowClockwise className="animate-spin" /> : <BsCheck2 />} {isAdmin ? "Salvar exercício" : "Enviar para avaliação"}
                             </button>
                         </div>
                     </form>

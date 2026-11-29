@@ -160,6 +160,7 @@ builder.Services.AddScoped<PerimetroService>();
 builder.Services.AddScoped<TreinoDiaService>();
 builder.Services.AddScoped<TreinoExercicioService>();
 builder.Services.AddScoped<ExercicioCatalogoService>();
+builder.Services.AddScoped<SugestaoExercicioService>();
 builder.Services.AddScoped<ExecucaoTreinoService>();
 builder.Services.AddScoped<AcompanhamentoPersonalService>();
 builder.Services.AddScoped<VolumeAcompanhamentoService>();

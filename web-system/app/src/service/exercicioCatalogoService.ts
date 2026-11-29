@@ -11,6 +11,17 @@ export type VideoExercicio = {
     principal: boolean;
 };
 
+export type ImagemExercicio = {
+    id: string;
+    titulo: string;
+    descricaoEtapa?: string | null;
+    url: string;
+    ordem: number;
+    origem: string;
+    licenca: string;
+    fonte?: string | null;
+};
+
 export type ExercicioCatalogo = {
     id: string;
     nome: string;
@@ -19,8 +30,10 @@ export type ExercicioCatalogo = {
     dificuldade?: string | null;
     descricao?: string | null;
     instrucoes?: string | null;
+    etapas: string[];
     sinonimos: string[];
     videos: VideoExercicio[];
+    imagens: ImagemExercicio[];
     videoPrincipalUrl?: string | null;
 };
 
@@ -32,6 +45,15 @@ export type SalvarExercicioCatalogo = {
     descricao: string | null;
     instrucoes: string | null;
     sinonimos: string[];
+};
+
+export type SugestaoExercicio = SalvarExercicioCatalogo & {
+    id: string;
+    status: string;
+    nomeSugeridoPor?: string | null;
+    emailSugeridoPor?: string | null;
+    observacaoAvaliacao?: string | null;
+    criadoEmUtc: string;
 };
 
 export function resolverUrlVideo(url: string) {
@@ -73,5 +95,20 @@ export const exercicioCatalogoService = {
     excluirVideo: (id: string, videoId: string) =>
         api<void>(`/api/exercicios/catalogo/${id}/videos/${videoId}`, {
             method: "DELETE",
+        }),
+
+    sugerir: (payload: SalvarExercicioCatalogo) =>
+        api<SugestaoExercicio>("/api/exercicios/catalogo/sugestoes", {
+            method: "POST",
+            body: JSON.stringify(payload),
+        }),
+
+    listarSugestoes: () =>
+        api<SugestaoExercicio[]>("/api/exercicios/catalogo/sugestoes"),
+
+    avaliarSugestao: (id: string, decisao: "APROVAR" | "REJEITAR", observacao?: string) =>
+        api<SugestaoExercicio>(`/api/exercicios/catalogo/sugestoes/${id}/avaliar`, {
+            method: "POST",
+            body: JSON.stringify({ decisao, observacao }),
         }),
 };

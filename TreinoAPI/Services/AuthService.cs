@@ -64,6 +64,33 @@ public sealed class AuthService
             return null;
         }
 
+        if (usuario.Tipo is TipoUsuario.ALUNO or TipoUsuario.PERSONAL or TipoUsuario.ADMIN)
+        {
+            if (!string.Equals(dto.TermosVersao, TermosUsoService.Versao, StringComparison.Ordinal))
+                throw DomainException.BadRequest("Leia e aceite os termos de uso atualizados para continuar.");
+
+            var tipoTermo = TermosUsoService.ObterTipoTermos(usuario.Tipo.ToString());
+            var conteudoTermo = TermosUsoService.Obter(tipoTermo).Conteudo;
+            var aceiteExiste = await _context.TermosAceites.AnyAsync(item =>
+                item.UsuarioId == usuario.Id && item.TipoUsuario == tipoTermo && item.Versao == TermosUsoService.Versao);
+            if (!aceiteExiste)
+            {
+                var request = _httpContext.HttpContext?.Request;
+                var userAgent = request?.Headers.UserAgent.ToString();
+                _context.TermosAceites.Add(new TermoAceite
+                {
+                    UsuarioId = usuario.Id,
+                    TipoUsuario = tipoTermo,
+                    Versao = TermosUsoService.Versao,
+                    HashConteudo = TermosUsoService.HashAceite(conteudoTermo),
+                    AceitoEmUtc = DateTime.UtcNow,
+                    EnderecoIp = _httpContext.HttpContext?.Connection.RemoteIpAddress?.ToString(),
+                    UserAgent = userAgent is { Length: > 500 } ? userAgent[..500] : userAgent
+                });
+                await _context.SaveChangesAsync();
+            }
+        }
+
         if (needsRehash)
         {
             usuario.SenhaHashed = _passwords.Hash(dto.Senha);
@@ -78,6 +105,8 @@ public sealed class AuthService
     public async Task<AuthSessionResult> RegistrarAlunoPorConviteAsync(RegistrarAlunoDTO dto)
     {
         var email = NormalizeEmail(dto.Email);
+        if (!string.Equals(dto.TermosVersao, TermosUsoService.Versao, StringComparison.Ordinal))
+            throw DomainException.BadRequest("Leia e aceite os termos de uso atualizados para concluir o cadastro.");
         if (await _context.Usuarios.AnyAsync(u => u.Email == email))
             throw DomainException.Conflict("Já existe uma conta cadastrada com este e-mail.");
 
@@ -116,6 +145,16 @@ public sealed class AuthService
 
         _context.Usuarios.Add(usuario);
         _context.Alunos.Add(aluno);
+        _context.TermosAceites.Add(new TermoAceite
+        {
+            UsuarioId = usuario.Id,
+            TipoUsuario = TipoUsuario.ALUNO.ToString(),
+            Versao = TermosUsoService.Versao,
+            HashConteudo = TermosUsoService.HashAceite(TermosUsoService.Obter("ALUNO").Conteudo),
+            AceitoEmUtc = DateTime.UtcNow,
+            EnderecoIp = _httpContext.HttpContext?.Connection.RemoteIpAddress?.ToString(),
+            UserAgent = _httpContext.HttpContext?.Request.Headers.UserAgent.ToString() is { Length: > 500 } userAgent ? userAgent[..500] : _httpContext.HttpContext?.Request.Headers.UserAgent.ToString()
+        });
         _context.PersonalAlunos.Add(new PersonalAluno
         {
             PersonalId = convite.PersonalId,
@@ -179,6 +218,14 @@ public sealed class AuthService
                 token.RevogadoEm = DateTime.UtcNow;
             await _context.SaveChangesAsync();
             return null;
+        }
+
+        if (stored.Usuario.Tipo is TipoUsuario.ALUNO or TipoUsuario.PERSONAL or TipoUsuario.ADMIN)
+        {
+            var tipoTermo = TermosUsoService.ObterTipoTermos(stored.Usuario.Tipo.ToString());
+            var aceitouVersaoAtual = await _context.TermosAceites.AnyAsync(item =>
+                item.UsuarioId == stored.UsuarioId && item.TipoUsuario == tipoTermo && item.Versao == TermosUsoService.Versao);
+            if (!aceitouVersaoAtual) return null;
         }
 
         if (stored.RevogadoEm is not null)

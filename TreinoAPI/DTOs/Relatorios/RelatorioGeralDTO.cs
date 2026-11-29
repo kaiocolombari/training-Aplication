@@ -21,6 +21,12 @@ public sealed class RelatorioGeralDTO
     public int TreinosAtivos { get; set; }
     public int AvaliacoesAtivas { get; set; }
     public int AlunosNovosNoPeriodo { get; set; }
+    public int AlunosNovosPeriodoAnterior { get; set; }
     public int ExecucoesNoPeriodo { get; set; }
+    public int ExecucoesPeriodoAnterior { get; set; }
+    public int AvaliacoesCriadasNoPeriodo { get; set; }
+    public int AvaliacoesCriadasPeriodoAnterior { get; set; }
+    public int TreinosCriadosNoPeriodo { get; set; }
+    public int TreinosCriadosPeriodoAnterior { get; set; }
     public List<RelatorioMensalDTO> EvolucaoMensal { get; set; } = [];
 }

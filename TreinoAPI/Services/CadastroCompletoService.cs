@@ -71,6 +71,8 @@ public sealed class CadastroCompletoService
             .Include(e => e.Variacoes)
             .Include(e => e.ExercicioCatalogo!)
                 .ThenInclude(exercicio => exercicio.Videos.Where(video => video.Ativo))
+            .Include(e => e.ExercicioCatalogo!)
+                .ThenInclude(exercicio => exercicio.Imagens.Where(imagem => imagem.Ativo))
             .ToListAsync();
 
         var periodizacoes = await _db.Periodizacoes.AsNoTracking()
@@ -250,6 +252,7 @@ public sealed class CadastroCompletoService
         TreinoId = item.TreinoId,
         Exercicio = item.Exercicio,
         ExercicioCatalogoId = item.ExercicioCatalogoId,
+        Etapas = item.ExercicioCatalogo?.Etapas ?? [],
         VideoUrl = item.ExercicioCatalogo?.Videos
             .Where(video => video.Ativo)
             .OrderByDescending(video => video.Principal)
@@ -262,6 +265,20 @@ public sealed class CadastroCompletoService
             .ThenBy(video => video.Titulo)
             .Select(video => video.Titulo)
             .FirstOrDefault(),
+        Imagens = item.ExercicioCatalogo?.Imagens
+            .Where(imagem => imagem.Ativo)
+            .OrderBy(imagem => imagem.Ordem)
+            .Select(imagem => new ImagemExercicioDTO
+            {
+                Id = imagem.Id,
+                Titulo = imagem.Titulo,
+                DescricaoEtapa = imagem.DescricaoEtapa,
+                Url = imagem.UrlExterna,
+                Ordem = imagem.Ordem,
+                Origem = imagem.Origem,
+                Licenca = imagem.Licenca,
+                Fonte = imagem.Fonte
+            }).ToList() ?? [],
         Ordem = item.Ordem,
         Series = item.Series,
         Repeticoes = item.Repeticoes,

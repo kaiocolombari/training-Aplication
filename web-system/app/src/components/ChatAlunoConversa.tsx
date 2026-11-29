@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { BsChatDots, BsSend, BsShieldCheck, BsPaperclip, BsPersonLinesFill, BsClockHistory, BsActivity } from "react-icons/bs";
+import { BsChatDots, BsSend, BsShieldCheck, BsPaperclip, BsPersonLinesFill, BsClockHistory, BsActivity, BsFlag } from "react-icons/bs";
 import type { HubConnection } from "@microsoft/signalr";
 import { comunicacaoService, type ContextoChatAluno, type MensagemEquipe } from "../service/comunicacaoService";
 import { useAuth } from "../context/authContext";
@@ -389,6 +389,18 @@ export default function ChatAlunoConversa({
     const nomeContato = contato?.outroUsuarioNome ?? (modo === "personal" ? "Aluno" : "Personal");
     const carregando = modo === "personal" ? contatosPersonal.isLoading : contatosAluno.isLoading;
 
+    async function denunciarConversa() {
+        if (!conversaId) return;
+        const motivo = window.prompt("Motivo: CONDUTA, OFENSA, ASSÉDIO, DISCRIMINACAO, PRIVACIDADE ou OUTRO", "CONDUTA");
+        if (!motivo) return;
+        try {
+            await comunicacaoService.denunciarConversa(conversaId, motivo.trim().toUpperCase());
+            window.alert("Denúncia enviada. O histórico foi encaminhado exclusivamente aos administradores para análise.");
+        } catch (error) {
+            setErro(error instanceof Error ? error.message : "Não foi possível enviar a denúncia.");
+        }
+    }
+
     return (
         <div className={modo === "personal" ? "grid items-start gap-3 xl:grid-cols-[minmax(0,1fr)_310px]" : ""}>
             <section className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
@@ -419,7 +431,7 @@ export default function ChatAlunoConversa({
                             <p className="text-[9px] text-[var(--text-muted)]">{online ? "Online agora" : "Offline"} · Expira após 48h sem mensagens {digitando ? "· digitando..." : ""}</p>
                         </div>
                     </div>
-                    <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--success-soft)] px-2 py-1 text-[8px] font-semibold text-[var(--success)]"><BsShieldCheck /> Privado</span>
+                    <div className="flex shrink-0 items-center gap-2"><span className="inline-flex items-center gap-1 rounded-full bg-[var(--success-soft)] px-2 py-1 text-[8px] font-semibold text-[var(--success)]"><BsShieldCheck /> Privado</span>{conversaId ? <button type="button" onClick={() => void denunciarConversa()} title="Denunciar conversa" className="inline-flex items-center gap-1 rounded-lg border border-[var(--danger)]/25 bg-[var(--danger-soft)] px-2 py-1.5 text-[8px] font-bold text-[var(--danger)]"><BsFlag /> Denunciar</button> : null}</div>
                 </header>
 
                 <div className="flex min-h-[280px] max-h-[440px] flex-col gap-3 overflow-y-auto bg-[var(--surface-secondary)]/55 p-4">

@@ -555,6 +555,54 @@ namespace TreinoAPI.Migrations
                     b.ToTable("ConvitesPersonais");
                 });
 
+            modelBuilder.Entity("TreinoAPI.Model.DenunciaConversa", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ConversaId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CriadaEmUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("DenuncianteUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Detalhes")
+                        .HasColumnType("text");
+
+                    b.Property<string>("HistoricoJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("Motivo")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("ParecerAdmin")
+                        .HasColumnType("text");
+
+                    b.Property<DateTime?>("RevisadaEmUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("RevisadaPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ConversaId", "DenuncianteUsuarioId");
+
+                    b.HasIndex("Status", "CriadaEmUtc");
+
+                    b.ToTable("DenunciasConversas");
+                });
+
             modelBuilder.Entity("TreinoAPI.Model.DiaTreino", b =>
                 {
                     b.Property<Guid>("Id")
@@ -834,6 +882,12 @@ namespace TreinoAPI.Migrations
                         .HasMaxLength(160)
                         .HasColumnType("character varying(160)");
 
+                    b.PrimitiveCollection<string>("Etapas")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValueSql("'[]'::jsonb");
+
                     b.Property<string>("FonteDados")
                         .HasMaxLength(160)
                         .HasColumnType("character varying(160)");
@@ -966,6 +1020,56 @@ namespace TreinoAPI.Migrations
                         .IsUnique();
 
                     b.ToTable("GruposMusculares");
+                });
+
+            modelBuilder.Entity("TreinoAPI.Model.ImagemExercicio", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<bool>("Ativo")
+                        .HasColumnType("boolean");
+
+                    b.Property<string>("DescricaoEtapa")
+                        .HasMaxLength(2000)
+                        .HasColumnType("character varying(2000)");
+
+                    b.Property<Guid>("ExercicioCatalogoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Fonte")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<string>("Licenca")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<int>("Ordem")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Origem")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Titulo")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("UrlExterna")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExercicioCatalogoId", "Ordem");
+
+                    b.HasIndex("ExercicioCatalogoId", "UrlExterna")
+                        .IsUnique();
+
+                    b.ToTable("ImagensExercicios");
                 });
 
             modelBuilder.Entity("TreinoAPI.Model.MensagemAnexo", b =>
@@ -1526,6 +1630,73 @@ namespace TreinoAPI.Migrations
                     b.ToTable("SolicitacoesCadastro");
                 });
 
+            modelBuilder.Entity("TreinoAPI.Model.SugestaoExercicio", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime?>("AvaliadoEmUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid?>("AvaliadoPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("CriadoEmUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Descricao")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Dificuldade")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Equipamento")
+                        .HasColumnType("text");
+
+                    b.Property<string>("GrupoMuscular")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Instrucoes")
+                        .HasColumnType("text");
+
+                    b.Property<string>("Nome")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("character varying(160)");
+
+                    b.Property<string>("NomeNormalizado")
+                        .IsRequired()
+                        .HasMaxLength(180)
+                        .HasColumnType("character varying(180)");
+
+                    b.Property<string>("ObservacaoAvaliacao")
+                        .HasMaxLength(1000)
+                        .HasColumnType("character varying(1000)");
+
+                    b.Property<string>("SinonimosJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)");
+
+                    b.Property<Guid>("SugeridoPorUsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AvaliadoPorUsuarioId");
+
+                    b.HasIndex("SugeridoPorUsuarioId");
+
+                    b.HasIndex("Status", "CriadoEmUtc");
+
+                    b.ToTable("SugestoesExercicios");
+                });
+
             modelBuilder.Entity("TreinoAPI.Model.TarefaPersonal", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1542,6 +1713,12 @@ namespace TreinoAPI.Migrations
                         .IsRequired()
                         .HasMaxLength(30)
                         .HasColumnType("character varying(30)");
+
+                    b.Property<string>("ChecklistJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("jsonb")
+                        .HasDefaultValueSql("'[]'::jsonb");
 
                     b.Property<DateTime?>("ConcluidaEm")
                         .HasColumnType("timestamp with time zone");
@@ -1591,6 +1768,46 @@ namespace TreinoAPI.Migrations
                     b.HasIndex("PersonalId", "Status", "DataLimite");
 
                     b.ToTable("TarefasPersonais");
+                });
+
+            modelBuilder.Entity("TreinoAPI.Model.TermoAceite", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTime>("AceitoEmUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("EnderecoIp")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("HashConteudo")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("TipoUsuario")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("UserAgent")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)");
+
+                    b.Property<Guid>("UsuarioId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Versao")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UsuarioId", "TipoUsuario", "Versao")
+                        .IsUnique();
+
+                    b.ToTable("TermosAceites");
                 });
 
             modelBuilder.Entity("TreinoAPI.Model.TesteCarga", b =>
@@ -2259,6 +2476,17 @@ namespace TreinoAPI.Migrations
                     b.Navigation("Personal");
                 });
 
+            modelBuilder.Entity("TreinoAPI.Model.ImagemExercicio", b =>
+                {
+                    b.HasOne("TreinoAPI.Model.ExercicioCatalogo", "ExercicioCatalogo")
+                        .WithMany("Imagens")
+                        .HasForeignKey("ExercicioCatalogoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("ExercicioCatalogo");
+                });
+
             modelBuilder.Entity("TreinoAPI.Model.MensagemAnexo", b =>
                 {
                     b.HasOne("TreinoAPI.Model.MensagemEquipe", "Mensagem")
@@ -2455,6 +2683,24 @@ namespace TreinoAPI.Migrations
                     b.Navigation("Aluno");
 
                     b.Navigation("Avaliador");
+                });
+
+            modelBuilder.Entity("TreinoAPI.Model.SugestaoExercicio", b =>
+                {
+                    b.HasOne("TreinoAPI.Model.Usuario", "AvaliadoPor")
+                        .WithMany()
+                        .HasForeignKey("AvaliadoPorUsuarioId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("TreinoAPI.Model.Usuario", "SugeridoPor")
+                        .WithMany()
+                        .HasForeignKey("SugeridoPorUsuarioId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("AvaliadoPor");
+
+                    b.Navigation("SugeridoPor");
                 });
 
             modelBuilder.Entity("TreinoAPI.Model.TarefaPersonal", b =>
@@ -2666,6 +2912,8 @@ namespace TreinoAPI.Migrations
 
             modelBuilder.Entity("TreinoAPI.Model.ExercicioCatalogo", b =>
                 {
+                    b.Navigation("Imagens");
+
                     b.Navigation("Sinonimos");
 
                     b.Navigation("Videos");

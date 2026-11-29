@@ -108,6 +108,8 @@ export const comunicacaoService = {
     listarConversasPersonaisAluno: () => apiGet<ConversaAluno[]>("/api/comunicacao/conversas/personais"),
     listarMensagens: (conversaId: string) =>
         apiGet<MensagemEquipe[]>(`/api/comunicacao/conversas/${conversaId}/mensagens`),
+    denunciarConversa: (conversaId: string, motivo: string, detalhes?: string) =>
+        apiPost<{ id: string; status: string }>(`/api/comunicacao/conversas/${conversaId}/denuncias`, { motivo, detalhes }),
     enviarMensagem: (destinatarioId: string, conteudo: string) =>
         apiPost<{ conversaId: string }>(`/api/comunicacao/mensagens/para/${destinatarioId}`, { conteudo }),
     obterOuCriarConversa: (destinatarioId: string) =>

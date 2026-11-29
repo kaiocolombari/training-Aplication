@@ -7,7 +7,7 @@ This folder contains the sanitized source snapshots and generated seed used by t
 - Repository: https://github.com/namnq/workout-free-videos
 - Pinned release: `v2.0.0`
 - License: CC0 1.0 Universal (see `workout-free-videos-LICENSE`)
-- Imported: 57 exercise records and their MP4 demonstrations.
+- Imported: 57 exercise records and their MP4 demonstrations. In the generated catalog, 31 demonstrations are linked to matching metadata records and 26 remain as separate CC0 exercises.
 - Video delivery: version-pinned jsDelivr URLs in `exercise-catalog-seed.json`; the MP4 files are not duplicated in this repository.
 - The seed marks these videos as `CC0` / `CC0-1.0`.
 
@@ -18,9 +18,10 @@ The upstream project explicitly dedicates its videos and data to the public doma
 - Repository: https://github.com/harshvishu/free-exercise-db-with-videos
 - License: MIT (see `free-exercise-db-LICENSE`)
 - Imported: exercise metadata only (names, aliases, target muscle, equipment, difficulty, descriptions and instructions), stored in `free-exercise-db-metadata.json`.
-- Not imported: its hosted MP4 and thumbnail assets.
+- Available upstream media: 593 MP4 demonstrations (290 male and 303 female) for 317 exercises, plus thumbnails.
+- Not imported: its hosted MP4 and thumbnail assets. The MIT file grants rights over the software/documentation, while the README directs readers to a separate Credits note for the videos. That note says the videos are redistributed with the maintainer's rights, but does not identify the original video creator or provide a separate media license or sublicensing terms.
 
-The repository README distinguishes the MIT-licensed code and exercise metadata from the demo-video provenance, which is described separately in its credits. The video files are therefore not treated as MIT-licensed assets and are not copied or referenced by this application until a separate commercial redistribution license for those media is confirmed. The one-time `sanitize-free-db.mjs` script removes media URL fields from a freshly downloaded upstream JSON snapshot before the catalog is generated.
+The video assets are therefore not treated as MIT-licensed assets and are not copied or referenced by this application until the actual rights holder or maintainer provides written confirmation that commercial use, public streaming and (if needed) local redistribution are authorized. A public fork of the project also describes the maintainer as having purchased the clips from a seller whose original source was unknown; this is not proof of ownership and reinforces the need for a clear license. The one-time `sanitize-free-db.mjs` script removes media URL fields from a freshly downloaded upstream JSON snapshot before the catalog is generated.
 
 ## Regenerating the seed
 

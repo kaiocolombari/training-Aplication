@@ -23,6 +23,7 @@
 
   <ItemGroup>
     <None Update="SeedData\ExerciseCatalog\exercise-catalog-seed.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="SeedData\ExerciseCatalog\free-exercise-db-exercises.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

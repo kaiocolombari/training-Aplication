@@ -35,6 +35,7 @@ public sealed class TarefaPersonalCriarDTO
     public Guid? AlunoId { get; set; }
     public string Titulo { get; set; } = string.Empty;
     public string Descricao { get; set; } = string.Empty;
+    public List<TarefaChecklistItemDTO> Checklist { get; set; } = [];
     public string? DicaContexto { get; set; }
     public string Categoria { get; set; } = "GERAL";
     public string Prioridade { get; set; } = "NORMAL";
@@ -50,6 +51,14 @@ public sealed class TarefaPersonalAtualizarDTO
     public string Prioridade { get; set; } = "NORMAL";
     public string Status { get; set; } = "PENDENTE";
     public DateTime? DataLimite { get; set; }
+    public List<TarefaChecklistItemDTO>? Checklist { get; set; }
+}
+
+public sealed class TarefaChecklistItemDTO
+{
+    public Guid Id { get; set; }
+    public string Texto { get; set; } = string.Empty;
+    public bool Concluido { get; set; }
 }
 
 public sealed class TarefaPersonalDTO
@@ -63,6 +72,8 @@ public sealed class TarefaPersonalDTO
     public string CriadoPorTipo { get; set; } = string.Empty;
     public string Titulo { get; set; } = string.Empty;
     public string Descricao { get; set; } = string.Empty;
+    public List<TarefaChecklistItemDTO> Checklist { get; set; } = [];
+    public int ProgressoPercentual { get; set; }
     public string? DicaContexto { get; set; }
     public string Categoria { get; set; } = string.Empty;
     public string Prioridade { get; set; } = string.Empty;
