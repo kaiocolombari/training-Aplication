@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useEffect, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ApiError, AUTH_SESSION_EXPIRED_EVENT } from "../service/api";
+import { AUTH_SESSION_EXPIRED_EVENT } from "../service/api";
 import { authService, type AuthUser, type LoginPayload, type RegisterStudentPayload } from "../service/authService";
 
 interface AuthContextValue {
@@ -22,9 +22,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const session = useQuery({
         queryKey: ["auth", "me"],
         queryFn: authService.me,
-        retry: (count, error) => !(error instanceof ApiError && error.status === 401) && count < 1,
+        // A falha de sessão não deve manter a aplicação presa em uma segunda tentativa longa.
+        retry: false,
         staleTime: 30_000,
-        refetchOnWindowFocus: true,
+        // Evita uma validação concorrente enquanto o usuário está entrando ou criando a conta.
+        refetchOnWindowFocus: false,
         refetchInterval: query =>
             query.state.data?.tipo === "ALUNO" &&
             query.state.data.statusCadastro === "PENDENTE" &&
@@ -50,11 +52,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isError: session.isError,
         error: session.error,
         login: async (payload) => {
+            await queryClient.cancelQueries({ queryKey: ["auth", "me"], exact: true });
             const user = await authService.login(payload);
             queryClient.setQueryData(["auth", "me"], user);
             return user;
         },
         registerStudent: async (payload) => {
+            await queryClient.cancelQueries({ queryKey: ["auth", "me"], exact: true });
             const user = await authService.registerStudent(payload);
             queryClient.setQueryData(["auth", "me"], user);
             return user;

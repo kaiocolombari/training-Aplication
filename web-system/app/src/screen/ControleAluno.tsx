@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import {
     BsActivity,
@@ -10,14 +10,18 @@ import {
     BsChatDots,
     BsClipboard2Pulse,
     BsClockHistory,
+    BsCpu,
     BsExclamationTriangle,
     BsFileEarmarkText,
     BsGraphUp,
     BsHeartPulse,
     BsJournalText,
     BsPersonCheck,
+    BsPlusLg,
+    BsSearch,
     BsShieldCheck,
     BsStars,
+    BsX,
 } from "react-icons/bs";
 import type { Avaliacao } from "../types/avaliacao";
 import type { AlunoResumoApi } from "../service/cadastroService";
@@ -25,10 +29,12 @@ import type { PersonalResumoApi } from "../service/cadastroService";
 import AlunoMonitoramentoPicker, { type AlunoMonitoramentoOption } from "../components/AlunoMonitoramentoPicker";
 import AlunoVinculosPersonais from "../components/AlunoVinculosPersonais";
 import ControleVolumeTreino from "./ControleVolumeTreino";
+import { ControleEstatistico } from "./ControleAvancado";
 import ChatAlunoConversa from "../components/ChatAlunoConversa";
 import AssessmentScheduleCalendar from "../components/AssessmentScheduleCalendar";
 import ChecklistAluno from "../components/ChecklistAluno";
 import { comunicacaoService } from "../service/comunicacaoService";
+import { interpretarAcaoFicha, interpretarAuditoria } from "../utils/interpretarHistorico";
 
 type AlunoControle = Pick<
     AlunoResumoApi,
@@ -39,6 +45,7 @@ const abas = [
     { id: "mensagens", label: "Mensagens", icon: <BsChatDots /> },
     { id: "treinos", label: "Treinos", icon: <BsClipboard2Pulse /> },
     { id: "volume", label: "Volume mensal", icon: <BsGraphUp /> },
+    { id: "analises", label: "Análises", icon: <BsCpu /> },
     { id: "checkins", label: "Check-ins", icon: <BsHeartPulse /> },
     { id: "dor", label: "Dor e limitações", icon: <BsShieldCheck /> },
     { id: "evolucao", label: "Evolução", icon: <BsStars /> },
@@ -110,11 +117,12 @@ type EventoAluno = {
     data: string;
     titulo: string;
     detalhe: string;
-    origem: "Cadastro" | "Ficha" | "Mobile" | "Controle" | "Equipe";
+    origem: "Cadastro" | "Ficha" | "Mobile" | "Controle" | "Equipe" | "Sistema";
     autor?: string | null;
     status?: string | null;
     metodoHttp?: string;
     rota?: string;
+    statusCode?: number;
 };
 
 function LinhaDoTempo({ eventos, compact = false }: { eventos: EventoAluno[]; compact?: boolean }) {
@@ -139,7 +147,7 @@ function LinhaDoTempo({ eventos, compact = false }: { eventos: EventoAluno[]; co
                             </div>
                             <p className="mt-1 text-[10px] leading-5 text-[var(--text-secondary)]">{evento.detalhe}</p>
                             <p className="mt-0.5 text-[9px] text-[var(--text-muted)]">{evento.autor ? `${evento.autor} · ` : ""}{dataHoraPt(evento.data)}</p>
-                            {!compact && evento.rota ? <details className="mt-2"><summary className="cursor-pointer text-[9px] font-semibold text-[var(--accent-text)]">Detalhes técnicos</summary><p className="mt-1 break-all rounded-lg bg-[var(--surface-secondary)] p-2 text-[9px] text-[var(--text-muted)]">{evento.metodoHttp} {evento.rota}</p></details> : null}
+            {!compact && evento.rota ? <details className="mt-2"><summary className="cursor-pointer text-[9px] font-semibold text-[var(--accent-text)]">Detalhes técnicos</summary><p className="mt-1 break-all rounded-lg bg-[var(--surface-secondary)] p-2 text-[9px] text-[var(--text-muted)]">{evento.metodoHttp} {evento.rota}{evento.statusCode ? ` · HTTP ${evento.statusCode}` : ""}</p></details> : null}
                         </div>
                     </div>
                 ))}
@@ -171,6 +179,7 @@ export default function ControleAluno({
     onNavigate,
     canChat,
     isAdmin,
+    canAnalyze,
     personais,
 }: {
     aluno: AlunoControle;
@@ -182,16 +191,42 @@ export default function ControleAluno({
     onNavigate: (section: string) => void;
     canChat: boolean;
     isAdmin: boolean;
+    canAnalyze: boolean;
     personais: PersonalResumoApi[];
 }) {
     const [aba, setAba] = useState<AbaId>("resumo");
+    const [abasAbertas, setAbasAbertas] = useState<AbaId[]>(["resumo"]);
+    const [buscaHistorico, setBuscaHistorico] = useState("");
+    const [origemHistorico, setOrigemHistorico] = useState("TODOS");
+    const [historicoDe, setHistoricoDe] = useState("");
+    const [historicoAte, setHistoricoAte] = useState("");
+    const abrirAba = (id: AbaId) => {
+        setAbasAbertas(atuais => atuais.includes(id) ? atuais : [...atuais, id]);
+        setAba(id);
+    };
+    const fecharAba = (id: AbaId) => {
+        if (id === "resumo") return;
+        const indice = abasAbertas.indexOf(id);
+        const restantes = abasAbertas.filter(item => item !== id);
+        if (aba === id) setAba(restantes[Math.max(0, indice - 1)] ?? "resumo");
+        setAbasAbertas(restantes.length ? restantes : ["resumo"]);
+    };
+    useEffect(() => {
+        setAba("resumo");
+        setAbasAbertas(["resumo"]);
+        setBuscaHistorico("");
+        setOrigemHistorico("TODOS");
+        setHistoricoDe("");
+        setHistoricoAte("");
+    }, [aluno.id]);
     const atividadesQuery = useQuery({
         queryKey: ["aluno", "contexto-auditoria", aluno.id],
         queryFn: () => comunicacaoService.obterContextoChatAluno(aluno.id),
-        enabled: aba === "historico" || aba === "resumo",
+        enabled: abasAbertas.includes("historico") || abasAbertas.includes("resumo"),
     });
     const contexto = atividadesQuery.data;
-    const mensagensNaoLidasAluno = alunosDisponiveis.find(item => item.id === aluno.id)?.mensagensNaoLidas ?? 0;
+    const alunoEmFoco = alunosDisponiveis.find(item => item.id === aluno.id);
+    const mensagensNaoLidasAluno = alunoEmFoco?.mensagensNaoLidas ?? 0;
     const treinos = useMemo(
         () => ficha.treino.filter(t => t.nome.trim() || t.exercicios.some(e => e.exercicio.trim())),
         [ficha.treino],
@@ -222,21 +257,59 @@ export default function ControleAluno({
             adicionar({ id: "cadastro-formulario", data: contexto.solicitacaoCadastro.enviadaEm, titulo: "Formulário de entrada enviado", detalhe: ["Respostas enviadas pelo aplicativo.", contexto.solicitacaoCadastro.observacaoAnalise, contexto.solicitacaoCadastro.avaliadorNome ? `Analisado por ${contexto.solicitacaoCadastro.avaliadorNome}.` : null].filter(Boolean).join(" "), origem: "Cadastro", autor: "Aluno", status: contexto.solicitacaoCadastro.statusAnalise });
             if (contexto.solicitacaoCadastro.analisadaEm) adicionar({ id: "cadastro-analisado", data: contexto.solicitacaoCadastro.analisadaEm, titulo: "Análise do cadastro concluída", detalhe: contexto.solicitacaoCadastro.observacaoAnalise || `Resultado: ${contexto.solicitacaoCadastro.statusAnalise.replace(/_/g, " ")}.`, origem: "Equipe", autor: contexto.solicitacaoCadastro.avaliadorNome, status: contexto.solicitacaoCadastro.statusAnalise });
         }
-        if (contexto.ultimaAnamnese) adicionar({ id: "anamnese", data: contexto.ultimaAnamnese.criadoEm, titulo: "Anamnese registrada", detalhe: [contexto.ultimaAnamnese.tipo, contexto.ultimaAnamnese.objetivo].filter(Boolean).join(" · ") || "Dados iniciais de saúde e objetivos atualizados.", origem: "Ficha" });
-        contexto.avaliacoes.forEach(item => adicionar({ id: `avaliacao-${item.id}`, data: item.realizadaEm, titulo: `Avaliação física #${item.numero}`, detalhe: [item.peso != null ? `${item.peso} kg` : null, item.percentualGordura != null ? `${item.percentualGordura}% de gordura` : null, item.objetivo].filter(Boolean).join(" · ") || "Avaliação física registrada.", origem: "Ficha", autor: item.criadaPorNome }));
-        contexto.historicoAvaliacoes.forEach(item => adicionar({ id: `ficha-historico-${item.id}`, data: item.criadoEm, titulo: item.acao, detalhe: item.resumo, origem: "Ficha", autor: item.usuarioNome }));
-        contexto.treinosAtuais.forEach(item => adicionar({ id: `treino-${item.id}`, data: item.criadoEm, titulo: `Prescrição criada: ${item.nome}`, detalhe: `${item.exercicios.length} exercícios cadastrados na prescrição.`, origem: "Ficha" }));
+        if (contexto.ultimaAnamnese) adicionar({ id: "anamnese", data: contexto.ultimaAnamnese.criadoEm, titulo: "Anamnese registrada", detalhe: [contexto.ultimaAnamnese.tipo, contexto.ultimaAnamnese.objetivo, contexto.ultimaAnamnese.observacoes].filter(Boolean).join(" · ") || "Dados iniciais de saúde e objetivos atualizados.", origem: "Ficha" });
+        contexto.avaliacoes.forEach(item => adicionar({ id: `avaliacao-${item.id}`, data: item.realizadaEm, titulo: `Avaliação física #${item.numero}`, detalhe: [item.peso != null ? `${item.peso} kg` : null, item.altura != null ? `${item.altura} cm` : null, item.percentualGordura != null ? `${item.percentualGordura}% de gordura` : null, item.idade != null ? `${item.idade} anos` : null, item.objetivo, item.observacoes, ...item.perimetros.map(medida => `${medida.nome}: ${medida.valor ?? "—"}`), ...item.dobrasCutaneas.map(medida => `${medida.nome}: ${medida.valor ?? "—"}`)].filter(Boolean).join(" · ") || "Avaliação física registrada.", origem: "Ficha", autor: item.criadaPorNome }));
+        contexto.historicoAvaliacoes.forEach(item => adicionar({ id: `ficha-historico-${item.id}`, data: item.criadoEm, titulo: interpretarAcaoFicha(item.acao, item.resumo), detalhe: item.resumo, origem: "Ficha", autor: item.usuarioNome }));
+        contexto.treinosAtuais.forEach(item => {
+            adicionar({ id: `treino-${item.id}`, data: item.criadoEm, titulo: `Prescrição criada: ${item.nome}`, detalhe: `${item.exercicios.length} exercícios cadastrados na prescrição.`, origem: "Ficha" });
+            item.exercicios.forEach((exercicio, index) => adicionar({ id: `prescrito-${item.id}-${index}`, data: item.criadoEm, titulo: `Exercício prescrito: ${exercicio.nome}`, detalhe: [`Treino ${item.nome}`, exercicio.series != null ? `${exercicio.series} séries` : null, exercicio.repeticoes != null ? `${exercicio.repeticoes} repetições` : null, exercicio.carga != null ? `${exercicio.carga} kg` : null, exercicio.descansoSegundos != null ? `Descanso ${exercicio.descansoSegundos}s` : null, exercicio.rir != null ? `RIR ${exercicio.rir}` : null, exercicio.observacoes].filter(Boolean).join(" · "), origem: "Ficha" }));
+        });
         contexto.periodizacoes.forEach(item => adicionar({ id: `periodizacao-${item.id}`, data: item.dataInicio, titulo: `Periodização: ${item.nome}`, detalhe: `${item.totalSemanas} semanas estruturadas.`, origem: "Ficha" }));
         contexto.execucoesRecentes.forEach(item => {
             const relatos = item.exercicios.filter(exercicio => exercicio.statusDor !== "none" || Boolean(exercicio.feedback)).length;
             adicionar({ id: `execucao-${item.id}`, data: item.inicio || item.data, titulo: `Treino realizado: ${item.treinoNome}`, detalhe: `${item.exercicios.length} exercícios registrados${relatos ? ` · ${relatos} exercício(s) com relato de dor/observação` : ""}${item.duracaoSegundos ? ` · ${Math.round(item.duracaoSegundos / 60)} min` : ""}.`, origem: "Mobile", autor: "Aluno" });
+            item.exercicios.forEach((exercicio, index) => adicionar({ id: `execucao-exercicio-${item.id}-${index}`, data: item.inicio || item.data, titulo: `Exercício executado: ${exercicio.nome}`, detalhe: [`Treino ${item.treinoNome}`, exercicio.statusDor && exercicio.statusDor !== "none" ? `Relato de dor: ${exercicio.statusDor}` : "Sem relato de dor", exercicio.feedback, exercicio.hardSets ? `${exercicio.hardSets} séries efetivas` : null, exercicio.tonelagem ? `Tonelagem ${exercicio.tonelagem}` : null].filter(Boolean).join(" · "), origem: "Mobile", autor: "Aluno", status: exercicio.statusDor && exercicio.statusDor !== "none" ? "RELATO DE DOR" : null }));
         });
         contexto.feedbacks.forEach((item, index) => adicionar({ id: `feedback-${index}-${item.criadoEm}`, data: item.criadoEm, titulo: `Feedback do aluno: ${item.categoria}`, detalhe: `Nota ${item.nota}/5 · ${item.comentario}${item.respostaEquipe ? ` · Resposta: ${item.respostaEquipe}` : ""}`, origem: "Mobile", autor: "Aluno", status: item.status }));
         contexto.solicitacoesAvaliacao.forEach((item, index) => adicionar({ id: `solicitacao-${index}-${item.criadaEm}`, data: item.criadaEm, titulo: "Solicitação de avaliação", detalhe: [item.motivo, `Data desejada: ${dataPt(item.dataDesejada)}`].filter(Boolean).join(" · "), origem: "Mobile", autor: "Aluno", status: item.status }));
         contexto.tarefas.forEach(item => adicionar({ id: `tarefa-${item.id}`, data: item.concluidaEm || item.atualizadaEm || item.criadaEm, titulo: `Tarefa: ${item.titulo}`, detalhe: [item.descricao, item.dataLimite ? `Prazo: ${dataPt(item.dataLimite)}` : null, `Prioridade: ${item.prioridade}`].filter(Boolean).join(" · "), origem: "Controle", autor: item.criadoPorNome, status: item.status }));
-        contexto.atividades.forEach((item, index) => adicionar({ id: `auditoria-${index}-${item.criadoEm}`, data: item.criadoEm, titulo: item.resumo || item.acao, detalhe: `${item.acao} · ${item.resultado} · HTTP ${item.statusCode}`, origem: "Equipe", autor: `${item.usuarioNome} (${item.usuarioTipo})`, metodoHttp: item.metodoHttp, rota: item.rota }));
+        contexto.atividades.forEach((item, index) => {
+            const interpretacao = interpretarAuditoria(item);
+            const origem: EventoAluno["origem"] = item.usuarioTipo === "ALUNO"
+                ? "Mobile"
+                : ["SISTEMA", "ANONIMO"].includes(item.usuarioTipo.toUpperCase())
+                    ? "Sistema"
+                    : "Equipe";
+            adicionar({
+                id: `auditoria-${index}-${item.criadoEm}`,
+                data: item.criadoEm,
+                titulo: interpretacao.titulo,
+                detalhe: interpretacao.descricao,
+                origem,
+                autor: `${item.usuarioNome} (${item.usuarioTipo})`,
+                status: interpretacao.resultado,
+                metodoHttp: item.metodoHttp,
+                rota: item.rota,
+                statusCode: item.statusCode,
+            });
+        });
         return eventos.sort((a, b) => new Date(b.data).getTime() - new Date(a.data).getTime());
     }, [contexto, aluno.criadoEm, aluno.convidadoPorPersonalNome]);
+    const eventosHistoricoFiltrados = useMemo(() => {
+        const termo = buscaHistorico.trim().toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+        const inicio = historicoDe ? new Date(`${historicoDe}T00:00:00`) : null;
+        const fim = historicoAte ? new Date(`${historicoAte}T23:59:59.999`) : null;
+        return eventosContexto.filter(evento => {
+            if (origemHistorico !== "TODOS" && evento.origem !== origemHistorico) return false;
+            const dataEvento = new Date(evento.data);
+            if (inicio && (!Number.isNaN(dataEvento.getTime()) && dataEvento < inicio || Number.isNaN(dataEvento.getTime()))) return false;
+            if (fim && (!Number.isNaN(dataEvento.getTime()) && dataEvento > fim || Number.isNaN(dataEvento.getTime()))) return false;
+            if (!termo) return true;
+            const conteudo = [evento.titulo, evento.detalhe, evento.autor, evento.status, evento.origem, evento.rota]
+                .filter(Boolean).join(" ").toLocaleLowerCase("pt-BR").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+            return conteudo.includes(termo);
+        });
+    }, [buscaHistorico, eventosContexto, historicoAte, historicoDe, origemHistorico]);
 
     const resumo = (
         <div className="space-y-5">
@@ -373,9 +446,9 @@ export default function ControleAluno({
                     </p>
                 </section>
             </div>
-            <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-5">
                 <button
-                    onClick={() => setAba("treinos")}
+                    onClick={() => abrirAba("treinos")}
                     className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition hover:border-[var(--accent)]"
                 >
                     <span className="grid h-9 w-9 place-items-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-text)]">
@@ -392,7 +465,7 @@ export default function ControleAluno({
                     </span>
                 </button>
                 <button
-                    onClick={() => setAba("evolucao")}
+                    onClick={() => abrirAba("evolucao")}
                     className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-left transition hover:border-[var(--accent)]"
                 >
                     <span className="grid h-9 w-9 place-items-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-text)]">
@@ -409,7 +482,7 @@ export default function ControleAluno({
                     </span>
                 </button>
                 <button
-                    onClick={() => setAba("volume")}
+                    onClick={() => abrirAba("volume")}
                     className="rounded-2xl border border-[var(--accent)]/35 bg-[var(--accent-soft)] p-4 text-left transition hover:border-[var(--accent)]"
                 >
                     <span className="grid h-9 w-9 place-items-center rounded-xl bg-[var(--accent)] text-white">
@@ -442,11 +515,28 @@ export default function ControleAluno({
                         Abrir central <BsArrowUpRight />
                     </span>
                 </button>
+                <button
+                    onClick={() => abrirAba("analises")}
+                    className="rounded-2xl border border-[var(--accent)]/35 bg-[var(--surface)] p-4 text-left transition hover:border-[var(--accent)] hover:bg-[var(--accent-soft)]"
+                >
+                    <span className="grid h-9 w-9 place-items-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-text)]">
+                        <BsCpu />
+                    </span>
+                    <h3 className="mt-3 text-[12px] font-semibold text-[var(--text-primary)]">
+                        Análises estatísticas
+                    </h3>
+                    <p className="mt-1 text-[11px] leading-5 text-[var(--text-muted)]">
+                        Explore indicadores, tendências e ferramentas estatísticas deste aluno.
+                    </p>
+                    <span className="mt-3 inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--accent-text)]">
+                        Abrir estatísticas <BsArrowUpRight />
+                    </span>
+                </button>
             </div>
             <section className="space-y-3">
                 <div className="flex flex-wrap items-end justify-between gap-2">
                     <div><p className="text-[10px] font-bold uppercase tracking-[.15em] text-[var(--accent-text)]">Movimentações recentes</p><h3 className="mt-1 text-[14px] font-semibold text-[var(--text-primary)]">O que aconteceu com este aluno</h3><p className="mt-1 text-[10px] text-[var(--text-muted)]">Ficha, aplicativo, tarefas e ações da equipe em uma única sequência.</p></div>
-                    <button type="button" onClick={() => setAba("historico")} className="text-[10px] font-semibold text-[var(--accent-text)] hover:underline">Abrir histórico completo</button>
+                    <button type="button" onClick={() => abrirAba("historico")} className="text-[10px] font-semibold text-[var(--accent-text)] hover:underline">Abrir histórico completo</button>
                 </div>
                 {atividadesQuery.isLoading ? <p className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 text-[10px] text-[var(--text-muted)]">Carregando movimentações...</p> : atividadesQuery.isError ? <p className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 text-[10px] text-[var(--danger)]">Não foi possível carregar o contexto recente.</p> : <LinhaDoTempo eventos={eventosContexto} compact />}
             </section>
@@ -727,21 +817,32 @@ export default function ControleAluno({
         </div>
     );
 
-    const conteudo = (() => {
-        if (aba === "resumo") return resumo;
-        if (aba === "mensagens") return (
+    const renderConteudo = (abaAtual: AbaId) => {
+        if (abaAtual === "resumo") return resumo;
+        if (abaAtual === "mensagens") return (
             <ChatAlunoConversa
                 modo="personal"
                 alunoId={aluno.id}
-                onAbrirFicha={() => setAba("resumo")}
-                onAbrirHistorico={() => setAba("historico")}
+                onAbrirFicha={() => abrirAba("resumo")}
+                onAbrirHistorico={() => abrirAba("historico")}
             />
         );
-        if (aba === "treinos") return treinosView;
-        if (aba === "volume") return <ControleVolumeTreino alunoId={aluno.id} treinos={treinos} />;
-        if (aba === "evolucao") return evolucaoView;
-        if (aba === "periodizacao") return periodizacaoView;
-        if (aba === "pendencias")
+        if (abaAtual === "treinos") return treinosView;
+        if (abaAtual === "volume") return <ControleVolumeTreino alunoId={aluno.id} treinos={treinos} />;
+        if (abaAtual === "analises") return (
+            <ControleEstatistico
+                isAdmin={isAdmin}
+                autorizado={canAnalyze}
+                personais={personais}
+                alunosDisponiveis={alunosDisponiveis}
+                alunoInicialId={aluno.id}
+                contextoAluno
+                onBack={() => abrirAba("resumo")}
+            />
+        );
+        if (abaAtual === "evolucao") return evolucaoView;
+        if (abaAtual === "periodizacao") return periodizacaoView;
+        if (abaAtual === "pendencias")
             return (
                 <div className="space-y-4">
                     <div>
@@ -783,19 +884,59 @@ export default function ControleAluno({
                     )}
                 </div>
             );
-        if (aba === "tarefas") return <ChecklistAluno alunoId={aluno.id} />;
-        if (aba === "historico") {
+        if (abaAtual === "tarefas") return <ChecklistAluno alunoId={aluno.id} />;
+        if (abaAtual === "historico") {
             return (
                 <div className="space-y-4">
-                    <div>
+                    <div className="flex flex-wrap items-end justify-between gap-3">
+                        <div>
                         <h3 className="text-[15px] font-semibold text-[var(--text-primary)]">
                             Histórico completo do aluno
                         </h3>
                         <p className="mt-1 text-[11px] text-[var(--text-muted)]">
-                            Uma sequência cronológica que combina ficha técnica, dados enviados pelo aplicativo e atividades do controle da equipe.
+                            Pesquise exercícios, relatos, avaliações, feedbacks e alterações feitas pela equipe.
                         </p>
+                        </div>
+                        <span className="rounded-full bg-[var(--accent-soft)] px-3 py-1.5 text-[10px] font-semibold text-[var(--accent-text)]">{eventosHistoricoFiltrados.length} de {eventosContexto.length} registros</span>
                     </div>
-                    {atividadesQuery.isError ? <p role="alert" className="text-[11px] text-[var(--danger)]">Não foi possível carregar o histórico. <button type="button" onClick={() => void atividadesQuery.refetch()} className="font-bold underline">Tentar novamente</button></p> : atividadesQuery.isLoading ? <p className="text-[11px] text-[var(--text-muted)]">Carregando histórico...</p> : <LinhaDoTempo eventos={eventosContexto} />}
+                    <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5">
+                        <div className="grid gap-3 lg:grid-cols-[minmax(220px,1.6fr)_minmax(150px,.8fr)_minmax(140px,.7fr)_minmax(140px,.7fr)]">
+                            <label className="block">
+                                <span className="mb-1.5 block text-[9px] font-bold uppercase tracking-wide text-[var(--text-muted)]">Buscar nos registros</span>
+                                <span className="flex h-10 items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 focus-within:border-[var(--accent)]">
+                                    <BsSearch className="shrink-0 text-[var(--text-muted)]" />
+                                    <input value={buscaHistorico} onChange={event => setBuscaHistorico(event.target.value)} placeholder="Ex.: agachamento, dor no joelho, feedback..." className="h-full min-w-0 flex-1 bg-transparent text-[11px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)]" />
+                                </span>
+                            </label>
+                            <label className="block">
+                                <span className="mb-1.5 block text-[9px] font-bold uppercase tracking-wide text-[var(--text-muted)]">Tipo de registro</span>
+                                <select value={origemHistorico} onChange={event => setOrigemHistorico(event.target.value)} className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]">
+                                    <option value="TODOS">Todos os tipos</option>
+                                    <option value="Mobile">Aplicativo do aluno</option>
+                                    <option value="Ficha">Ficha e prescrição</option>
+                                    <option value="Cadastro">Cadastro</option>
+                                    <option value="Controle">Tarefas e controle</option>
+                                    <option value="Equipe">Ações da equipe</option>
+                                    <option value="Sistema">Ações automáticas do sistema</option>
+                                </select>
+                            </label>
+                            <label className="block">
+                                <span className="mb-1.5 block text-[9px] font-bold uppercase tracking-wide text-[var(--text-muted)]">De</span>
+                                <input type="date" value={historicoDe} max={historicoAte || undefined} onChange={event => setHistoricoDe(event.target.value)} className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]" />
+                            </label>
+                            <label className="block">
+                                <span className="mb-1.5 block text-[9px] font-bold uppercase tracking-wide text-[var(--text-muted)]">Até</span>
+                                <input type="date" value={historicoAte} min={historicoDe || undefined} onChange={event => setHistoricoAte(event.target.value)} className="h-10 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] px-3 text-[11px] text-[var(--text-primary)] outline-none focus:border-[var(--accent)]" />
+                            </label>
+                        </div>
+                        {(buscaHistorico || origemHistorico !== "TODOS" || historicoDe || historicoAte) ? (
+                            <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border)] pt-3">
+                                <p className="text-[9px] text-[var(--text-muted)]">Os filtros são combinados para refinar os resultados.</p>
+                                <button type="button" onClick={() => { setBuscaHistorico(""); setOrigemHistorico("TODOS"); setHistoricoDe(""); setHistoricoAte(""); }} className="text-[10px] font-semibold text-[var(--accent-text)] hover:underline">Limpar filtros</button>
+                            </div>
+                        ) : null}
+                    </section>
+                    {atividadesQuery.isError ? <p role="alert" className="text-[11px] text-[var(--danger)]">Não foi possível carregar o histórico. <button type="button" onClick={() => void atividadesQuery.refetch()} className="font-bold underline">Tentar novamente</button></p> : atividadesQuery.isLoading ? <p className="text-[11px] text-[var(--text-muted)]">Carregando histórico...</p> : eventosHistoricoFiltrados.length ? <LinhaDoTempo eventos={eventosHistoricoFiltrados} /> : <Vazio titulo="Nenhum registro encontrado" descricao="Tente outro termo, altere o tipo de registro ou amplie o período selecionado." />}
                 </div>
             );
         }
@@ -865,7 +1006,7 @@ export default function ControleAluno({
                     "As metas poderão ser vinculadas a ciclos de treinamento, com marcos, progresso e registro de revisão pelo profissional.",
             },
         };
-        const item = textos[aba as "checkins" | "dor" | "diario" | "metas"];
+        const item = textos[abaAtual as "checkins" | "dor" | "diario" | "metas"];
         return (
             <div className="space-y-4">
                 <div>
@@ -895,29 +1036,34 @@ export default function ControleAluno({
                 <Vazio titulo={item.vazio} descricao={item.detalhe} />
             </div>
         );
-    })();
+    };
 
     return (
-        <section className="w-full max-w-[1500px] space-y-5">
-            <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-                <button
-                    onClick={onBack}
-                    className="inline-flex h-9 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[11px] font-semibold text-[var(--text-secondary)] transition hover:bg-[var(--row-hover)]"
-                >
-                    <BsArrowLeft /> Voltar aos alunos
-                </button>
-                <div className="flex flex-wrap items-center gap-2 sm:justify-end">
-                    <AlunoMonitoramentoPicker
-                        compact
-                        alunos={alunosDisponiveis}
-                        selectedId={aluno.id}
-                        loading={alunoCarregando}
-                        onOpen={onSelecionarAluno}
-                    />
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--success-soft)] px-3 py-1.5 text-[10px] font-semibold text-[var(--success)]">
-                        <BsCheck2Circle /> Atendimento ativo
-                    </span>
-                </div>
+        <section className="w-full max-w-[1500px]">
+            <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1fr)_220px]">
+                <aside className="order-1 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 shadow-sm xl:sticky xl:top-[82px] xl:order-2 xl:col-start-2 xl:row-start-1">
+                    <div className="flex items-center gap-3 xl:flex-col xl:items-start">
+                        <div className="grid h-12 w-12 shrink-0 place-items-center rounded-2xl bg-[var(--accent)] text-base font-bold text-[var(--on-accent)]">{aluno.nomeCompleto.slice(0, 1).toUpperCase() || "A"}</div>
+                        <div className="min-w-0">
+                            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--success-soft)] px-2 py-1 text-[8px] font-bold uppercase tracking-wide text-[var(--success)]"><BsCheck2Circle /> Em atendimento</span>
+                            <h2 className="mt-2 truncate text-[13px] font-semibold text-[var(--text-primary)]" title={aluno.nomeCompleto}>{aluno.nomeCompleto}</h2>
+                            <p className="mt-0.5 truncate text-[9px] text-[var(--text-muted)]" title={aluno.email}>{aluno.email}</p>
+                        </div>
+                    </div>
+                    <div className="mt-4 grid grid-cols-2 gap-2 xl:grid-cols-1">
+                        <div className="rounded-xl bg-[var(--surface-secondary)] p-3"><p className="text-[8px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">Ficha técnica</p><p className="mt-1 text-[10px] font-semibold text-[var(--text-primary)]">{aluno.possuiFichaTecnica ? "Disponível" : "Incompleta"}</p></div>
+                        <div className="rounded-xl bg-[var(--surface-secondary)] p-3"><p className="text-[8px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">Pendências</p><p className="mt-1 text-[10px] font-semibold text-[var(--text-primary)]">{alunoEmFoco?.tarefasAbertas ?? 0} tarefas · {mensagensNaoLidasAluno} mensagens</p></div>
+                    </div>
+                    <div className="mt-4 border-t border-[var(--border)] pt-4">
+                        <p className="mb-2 text-[9px] font-semibold text-[var(--text-secondary)]">Troca rápida de aluno</p>
+                        <AlunoMonitoramentoPicker compact alunos={alunosDisponiveis} selectedId={aluno.id} loading={alunoCarregando} onOpen={onSelecionarAluno} />
+                    </div>
+                    <button type="button" onClick={onBack} className="mt-4 inline-flex h-9 w-full items-center justify-center gap-2 rounded-lg border border-[var(--border)] px-3 text-[10px] font-semibold text-[var(--text-secondary)] transition hover:bg-[var(--row-hover)]"><BsArrowLeft /> Fechar atendimento</button>
+                </aside>
+                <div className="order-2 min-w-0 space-y-5 xl:order-1 xl:col-start-1 xl:row-start-1">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-[10px] text-[var(--text-muted)]">Você está trabalhando com <strong className="text-[var(--text-primary)]">{aluno.nomeCompleto}</strong></p>
+                <button type="button" onClick={() => abrirAba("analises")} className="inline-flex h-9 items-center gap-2 rounded-lg border border-[var(--accent)]/35 bg-[var(--accent-soft)] px-3 text-[10px] font-semibold text-[var(--accent-text)] transition hover:border-[var(--accent)]"><BsCpu /> Análises estatísticas</button>
             </div>
             <header className="relative overflow-hidden rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-5 sm:p-7">
                 <div className="pointer-events-none absolute -right-12 -top-24 h-64 w-64 rounded-full bg-[var(--accent)] opacity-[.07] blur-3xl" />
@@ -964,42 +1110,77 @@ export default function ControleAluno({
                         <p className="mt-1 text-[9px] text-[var(--text-secondary)]">Abra a conversa ou confira a ficha e o histórico antes de responder.</p>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                        <button type="button" onClick={() => setAba("mensagens")} className="rounded-lg bg-[var(--accent)] px-3 py-2 text-[9px] font-semibold text-[var(--on-accent)]">Abrir chat</button>
-                        <button type="button" onClick={() => setAba("resumo")} className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[9px] font-semibold text-[var(--text-primary)]">Ver ficha</button>
+                        <button type="button" onClick={() => abrirAba("mensagens")} className="rounded-lg bg-[var(--accent)] px-3 py-2 text-[9px] font-semibold text-[var(--on-accent)]">Abrir chat</button>
+                        <button type="button" onClick={() => abrirAba("resumo")} className="rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[9px] font-semibold text-[var(--text-primary)]">Ver ficha</button>
                     </div>
                 </section>
             )}
-            <nav
-                aria-label="Módulos de acompanhamento do aluno"
-                className="sticky top-[60px] z-10 flex gap-1 overflow-x-auto rounded-2xl border border-[var(--border)] bg-[var(--surface)]/95 p-1.5 shadow-sm backdrop-blur-sm"
-            >
-                {abas.filter(item => item.id !== "mensagens" || canChat).map(item => (
-                    <button
-                        key={item.id}
-                        onClick={() => setAba(item.id)}
-                        aria-current={aba === item.id ? "page" : undefined}
-                        className={
-                            aba === item.id
-                                ? "inline-flex min-h-9 shrink-0 items-center gap-2 rounded-xl bg-[var(--accent)] px-3 text-[11px] font-medium text-white shadow-sm"
-                                : "inline-flex min-h-9 shrink-0 items-center gap-2 rounded-xl px-3 text-[11px] font-medium text-[var(--text-secondary)] transition hover:bg-[var(--row-hover)]"
-                        }
-                    >
-                        <span className="text-[12px]">{item.icon}</span>
-                        {item.label}
-                        {item.id === "mensagens" && mensagensNaoLidasAluno > 0 && (
-                            <span className="grid h-4 min-w-4 place-items-center rounded-full bg-white/20 px-1 text-[9px] font-bold">
-                                {mensagensNaoLidasAluno}
-                            </span>
-                        )}
-                    </button>
+            <section className="sticky top-[60px] z-10 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]/95 shadow-sm backdrop-blur-sm">
+                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] px-3 py-2">
+                    <div className="flex items-center gap-2">
+                        <span className="grid h-7 w-7 place-items-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent-text)]"><BsActivity /></span>
+                        <div>
+                            <p className="text-[10px] font-semibold text-[var(--text-primary)]">Espaço de trabalho</p>
+                            <p className="text-[8px] text-[var(--text-muted)]">Abra módulos em abas e mantenha suas consultas à mão</p>
+                        </div>
+                    </div>
+                    <label className="flex h-8 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface-secondary)] px-2.5 text-[9px] font-semibold text-[var(--text-secondary)] focus-within:border-[var(--accent)]">
+                        <BsPlusLg className="text-[var(--accent-text)]" />
+                        <span className="hidden sm:inline">Abrir módulo</span>
+                        <select
+                            aria-label="Abrir módulo em nova aba"
+                            defaultValue=""
+                            onChange={event => {
+                                const id = event.target.value as AbaId;
+                                if (id) abrirAba(id);
+                                event.currentTarget.value = "";
+                            }}
+                            className="max-w-[145px] cursor-pointer bg-transparent text-[9px] text-[var(--text-primary)] outline-none"
+                        >
+                            <option value="" disabled>Selecionar...</option>
+                            {abas.filter(item => (item.id !== "mensagens" || canChat) && !abasAbertas.includes(item.id)).map(item => (
+                                <option key={item.id} value={item.id}>{item.label}</option>
+                            ))}
+                        </select>
+                    </label>
+                </div>
+                <div role="tablist" aria-label="Abas abertas do aluno" className="flex min-h-11 gap-1 overflow-x-auto p-1.5">
+                    {abas.filter(item => abasAbertas.includes(item.id)).map(item => (
+                        <div key={item.id} className={aba === item.id ? "group flex shrink-0 items-center rounded-lg bg-[var(--accent-soft)] text-[var(--accent-text)]" : "group flex shrink-0 items-center rounded-lg text-[var(--text-secondary)] hover:bg-[var(--row-hover)]"}>
+                            <button
+                                type="button"
+                                role="tab"
+                                aria-selected={aba === item.id}
+                                onClick={() => setAba(item.id)}
+                                className="inline-flex min-h-8 items-center gap-2 rounded-l-lg px-3 text-[10px] font-semibold outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
+                            >
+                                <span className="text-[11px]">{item.icon}</span>
+                                {item.label}
+                                {item.id === "mensagens" && mensagensNaoLidasAluno > 0 && <span className="rounded-full bg-[var(--accent)] px-1.5 py-0.5 text-[8px] font-bold text-white">{mensagensNaoLidasAluno}</span>}
+                            </button>
+                            {item.id !== "resumo" && (
+                                <button type="button" onClick={() => fecharAba(item.id)} aria-label={`Fechar aba ${item.label}`} title={`Fechar ${item.label}`} className="mr-1 grid h-6 w-6 place-items-center rounded-md text-[var(--text-muted)] transition hover:bg-[var(--surface-tertiary)] hover:text-[var(--text-primary)]">
+                                    <BsX className="text-sm" />
+                                </button>
+                            )}
+                        </div>
+                    ))}
+                </div>
+            </section>
+            <div className="min-h-[360px]">
+                {abas.filter(item => abasAbertas.includes(item.id)).map(item => (
+                    <div key={item.id} role="tabpanel" hidden={aba !== item.id} aria-label={item.label}>
+                        {renderConteudo(item.id)}
+                    </div>
                 ))}
-            </nav>
-            <div className="min-h-[360px]">{conteudo}</div>
+            </div>
             <p className="flex items-start gap-2 px-1 text-[10px] leading-4 text-[var(--text-muted)]">
                 <BsFileEarmarkText className="mt-0.5 shrink-0" />
                 O contexto reúne a ficha, o histórico de alterações e os registros enviados pelo
                 aplicativo, como execuções de treino, feedbacks e solicitações de avaliação.
             </p>
+                </div>
+            </div>
         </section>
     );
 }

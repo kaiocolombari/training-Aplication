@@ -21,4 +21,16 @@ As imagens são servidas pelo endereço raw do GitHub neste primeiro ciclo. Para
 - Versão importada: `v2.0.0`
 - Licença declarada: **CC0-1.0**
 
+## Ilustrações RepDB
+
+- Fonte: [RepDB Exercise Dataset](https://github.com/RepDB/exercise-dataset)
+- Dataset oficial: `https://raw.githubusercontent.com/RepDB/exercise-dataset/main/exercises.json` (708 exercícios), consultado na primeira inicialização em que ainda não há imagens RepDB no banco. O JSON completo não é redistribuído pelo projeto.
+- Mídia gratuita: ilustrações WebP flat de 512×512, com imagem única ou posições inicial/pico.
+- Licença: uso gratuito dentro de aplicativos pessoais e comerciais, com atribuição obrigatória. A licença proíbe redistribuir o dataset como dataset/API; as imagens são usadas apenas dentro do sistema.
+- Atribuição obrigatória: [Exercise data by RepDB (repdb.co)](https://repdb.co).
+- As imagens são vinculadas apenas quando `name_en` corresponde exatamente, após normalização, ao nome ou a um sinônimo único do catálogo. A importação não cria exercícios nem substitui imagens, instruções ou etapas já cadastradas.
+- Na comparação do snapshot atual (708 exercícios RepDB contra os 343 exercícios do seed principal), 130 nomes tiveram correspondência exata, gerando até 239 imagens. A contagem real pode aumentar quando o banco tiver exercícios e sinônimos adicionais.
+- As URLs são servidas pelo repositório oficial do RepDB no GitHub. Para produção com maior tráfego, recomenda-se armazenamento próprio/CDN, mantendo a atribuição e os metadados da licença.
+- A licença completa está em `repdb-LICENSE-DATA.md`.
+
 Não usar a licença do código de outro repositório como prova automática de licença para suas imagens ou vídeos. A licença e a origem são registradas por mídia.

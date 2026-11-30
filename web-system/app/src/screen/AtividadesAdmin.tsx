@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { BsActivity, BsSearch, BsShieldCheck } from "react-icons/bs";
 import { auditoriaService } from "../service/auditoriaService";
 import { LoadingState } from "../components/LoadingState";
+import { interpretarAuditoria } from "../utils/interpretarHistorico";
 
 function dataHora(valor: string) {
     return new Intl.DateTimeFormat("pt-BR", {
@@ -38,8 +39,8 @@ export default function AtividadesAdmin() {
                         Trilha de auditoria
                     </h1>
                     <p className="mt-1.5 max-w-2xl text-[12px] leading-5 text-[var(--text-secondary)]">
-                        Registro cronológico das operações realizadas na API, com responsável, rota,
-                        resultado e origem da requisição.
+                        Entenda o que a equipe e o sistema fizeram em cada cadastro. Os eventos são
+                        apresentados em linguagem simples; os dados técnicos continuam disponíveis quando necessário.
                     </p>
                 </div>
                 <div className="flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-[11px] font-semibold text-[var(--text-secondary)]">
@@ -149,8 +150,9 @@ export default function AtividadesAdmin() {
             )}
 
             <div className="ui-stagger space-y-3">
-                {(registros.data?.registros ?? []).map(item => (
-                    <article
+                {(registros.data?.registros ?? []).map(item => {
+                    const interpretacao = interpretarAuditoria(item);
+                    return <article
                         key={item.id}
                         className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5"
                     >
@@ -160,20 +162,23 @@ export default function AtividadesAdmin() {
                                     <span
                                         className={`rounded-md px-2 py-1 text-[9px] font-bold ${item.resultado === "SUCESSO" ? "bg-[var(--success-soft)] text-[var(--success)]" : "bg-[var(--danger-soft)] text-[var(--danger)]"}`}
                                     >
-                                        {item.resultado} · {item.statusCode}
+                                        {interpretacao.resultado}
                                     </span>
                                     <span className="rounded-md bg-[var(--surface-tertiary)] px-2 py-1 text-[9px] font-bold text-[var(--text-secondary)]">
                                         {item.usuarioTipo}
                                     </span>
                                     <span className="text-[10px] text-[var(--text-muted)]">
-                                        {item.acao}
+                                        {interpretacao.categoria}
                                     </span>
                                 </div>
-                                <h2 className="mt-2 truncate text-xs font-semibold text-[var(--text-primary)]">
-                                    {item.usuarioEmail}
+                                <h2 className="mt-2 text-xs font-semibold text-[var(--text-primary)]">
+                                    {interpretacao.titulo}
                                 </h2>
-                                <p className="mt-1 break-all font-mono text-[10px] text-[var(--text-secondary)]">
-                                    {item.metodoHttp} {item.rota}
+                                <p className="mt-1 text-[10px] leading-5 text-[var(--text-secondary)]">
+                                    {interpretacao.descricao}
+                                </p>
+                                <p className="mt-1 text-[9px] text-[var(--text-muted)]">
+                                    {item.usuarioEmail} · {item.usuarioTipo}
                                 </p>
                             </div>
                             <time className="shrink-0 text-[10px] text-[var(--text-muted)]">
@@ -189,6 +194,12 @@ export default function AtividadesAdmin() {
                                     <dt className="text-[var(--text-muted)]">ID do responsável</dt>
                                     <dd className="mt-1 break-all font-mono text-[var(--text-secondary)]">
                                         {item.usuarioId ?? "Não autenticado"}
+                                    </dd>
+                                </div>
+                                <div>
+                                    <dt className="text-[var(--text-muted)]">Operação técnica</dt>
+                                    <dd className="mt-1 break-all font-mono text-[var(--text-secondary)]">
+                                        {item.metodoHttp} {item.rota} · HTTP {item.statusCode}
                                     </dd>
                                 </div>
                                 <div>
@@ -215,8 +226,8 @@ export default function AtividadesAdmin() {
                                 </div>
                             </dl>
                         </details>
-                    </article>
-                ))}
+                    </article>;
+                })}
             </div>
 
             {registros.data && registros.data.totalPaginas > 1 && (

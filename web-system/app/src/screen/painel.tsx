@@ -61,6 +61,7 @@ import Relatorios from "./Relatorios";
 import ControleAluno from "./ControleAluno";
 import ControleAvancado from "./ControleAvancado";
 import CentralAcompanhamentoPersonal from "../components/CentralAcompanhamentoPersonal";
+import ResumoAcompanhamentoDashboard from "../components/ResumoAcompanhamentoDashboard";
 import {
     ESCALAS_TEXTO,
     FONTES_UI,
@@ -230,7 +231,7 @@ const secoes = [
     },
     {
         id: "controleAvancado",
-        nome: "Análise avançada",
+        nome: "Laboratório de ML",
         grupo: "Acompanhamento",
         icone: <BsCpu />,
     },
@@ -272,7 +273,7 @@ const descricoesSecoes: Record<string, string> = {
     log: "Consulte o que mudou, quando aconteceu e quem realizou cada ação.",
     configuracoes: "Ajuste aparência, leitura e comportamento do seu espaço.",
     controleAluno: "Reúna ficha, execução mobile, tarefas e comunicação em uma visão do aluno.",
-    controleAvancado: "Investigue tendências e aprofunde o acompanhamento da equipe.",
+    controleAvancado: "Laboratório futuro de modelos de aprendizado de máquina e previsões explicáveis.",
     tarefas: "Organize pendências, responsáveis e próximos passos do acompanhamento.",
     manutencao: "Acesse ferramentas administrativas e de diagnóstico do sistema.",
 };
@@ -373,6 +374,45 @@ export default function Painel() {
     );
 
     const [secaoAtual, setSecaoAtual] = useState("inicio");
+    const secaoAtualRef = useRef(secaoAtual);
+    secaoAtualRef.current = secaoAtual;
+    const [indiceHistoricoPainel, setIndiceHistoricoPainel] = useState(0);
+
+    // Mantém o histórico do navegador sincronizado com as seções internas, sem alterar a URL.
+    useEffect(() => {
+        const estado = location.state && typeof location.state === "object"
+            ? location.state as Record<string, unknown>
+            : {};
+        const secaoHistorico = estado.__painelSecao;
+        const indiceHistorico = estado.__painelIndice;
+
+        if (typeof secaoHistorico === "string" && secoes.some(item => item.id === secaoHistorico) && typeof indiceHistorico === "number") {
+            setSecaoAtual(secaoHistorico);
+            setIndiceHistoricoPainel(indiceHistorico);
+            return;
+        }
+
+        navigate(`${location.pathname}${location.search}${location.hash}`, {
+            replace: true,
+            state: { ...estado, __painelSecao: secaoAtualRef.current, __painelIndice: 0 },
+        });
+    }, [location.key, location.pathname, location.search, location.hash, location.state, navigate]);
+
+    useEffect(() => {
+        const voltarPeloTeclado = (event: KeyboardEvent) => {
+            if (event.key !== "ArrowLeft" || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            const alvo = event.target;
+            if (alvo instanceof Element && alvo.closest("input, textarea, select, [contenteditable]:not([contenteditable='false']), [role='textbox'], [role='slider'], [role='spinbutton']")) return;
+            if (document.querySelector("[role='dialog'], [aria-modal='true']")) return;
+            if (indiceHistoricoPainel <= 0) return;
+
+            event.preventDefault();
+            navigate(-1);
+        };
+
+        window.addEventListener("keydown", voltarPeloTeclado);
+        return () => window.removeEventListener("keydown", voltarPeloTeclado);
+    }, [indiceHistoricoPainel, navigate]);
 
     const alunosQuery = useQuery({
         queryKey: ["alunos"],
@@ -657,7 +697,7 @@ export default function Painel() {
             await queryClient.invalidateQueries({ queryKey: ["relatorios"] });
             setModalNovoAluno(false);
             setDadosImportacao(null);
-            setSecaoAtual("alunos");
+            navegar("alunos");
             setBusca("");
         } catch (error) {
             setErroNovoAluno(
@@ -883,7 +923,17 @@ export default function Painel() {
     }
 
     function navegar(secao: string) {
-        setSecaoAtual(secao);
+        if (secao !== secaoAtual) {
+            const estado = location.state && typeof location.state === "object"
+                ? location.state as Record<string, unknown>
+                : {};
+            const proximoIndice = indiceHistoricoPainel + 1;
+            navigate(`${location.pathname}${location.search}${location.hash}`, {
+                state: { ...estado, __painelSecao: secao, __painelIndice: proximoIndice },
+            });
+            setIndiceHistoricoPainel(proximoIndice);
+            setSecaoAtual(secao);
+        }
         setMenuMobileAberto(false);
         setMenuPerfilAberto(false);
     }
@@ -1723,6 +1773,14 @@ export default function Painel() {
                 </div>
 
                 {renderResumoTarefasPainel()}
+                <ResumoAcompanhamentoDashboard
+                    onNavigate={navegar}
+                    onAbrirAluno={(alunoId, destino) => {
+                        const aluno = alunos.find(item => item.id === alunoId);
+                        if (aluno) void abrirAluno(aluno, destino);
+                        else navegar("controleAluno");
+                    }}
+                />
 
                 <section className="space-y-4 mt-[35px] mb-[50px]">
                     <div className="flex flex-wrap items-end justify-between gap-3">
@@ -1864,6 +1922,14 @@ export default function Painel() {
                 </div>
 
                 {renderResumoTarefasPainel()}
+                <ResumoAcompanhamentoDashboard
+                    onNavigate={navegar}
+                    onAbrirAluno={(alunoId, destino) => {
+                        const aluno = alunos.find(item => item.id === alunoId);
+                        if (aluno) void abrirAluno(aluno, destino);
+                        else navegar("controleAluno");
+                    }}
+                />
 
                 <section className="space-y-4">
                     <div className="flex flex-wrap items-end justify-between gap-3">
@@ -2496,6 +2562,7 @@ export default function Painel() {
                         onNavigate={navegar}
                         canChat={user?.tipo === "ADMIN" || user?.tipo === "PERSONAL"}
                         isAdmin={user?.tipo === "ADMIN"}
+                        canAnalyze={acessoControleAvancado}
                         personais={personaisQuery.data ?? []}
                     />
                 );
@@ -2506,8 +2573,7 @@ export default function Painel() {
                         isAdmin={user?.tipo === "ADMIN"}
                         autorizado={acessoControleAvancado}
                         personais={personaisQuery.data ?? []}
-                        alunosDisponiveis={alunosParaMonitoramento}
-                        onBack={() => navegar("alunos")}
+                        onBack={() => navegar(alunoSelecionadoId ? "controleAluno" : "alunos")}
                     />
                 );
             default:

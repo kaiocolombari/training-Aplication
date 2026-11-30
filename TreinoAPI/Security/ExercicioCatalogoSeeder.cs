@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using TreinoAPI.Data;
 using TreinoAPI.Model;
@@ -103,7 +104,122 @@ public static class ExercicioCatalogoSeeder
 
         await VincularExerciciosLegadosAsync(db);
         await SeedImagesAsync(db, environment, logger);
+        await SeedRepDbImagesAsync(db, logger, services.GetRequiredService<IHttpClientFactory>());
         logger.LogInformation("Catálogo de exercícios verificado. Novos registros: {Imported}; vídeos vinculados: {VideosAdded}", imported, videosAdded);
+    }
+
+    private static async Task SeedRepDbImagesAsync(AppDbContext db, ILogger logger, IHttpClientFactory httpClientFactory)
+    {
+        if (await db.ImagensExercicios.AnyAsync(image => image.Origem == "RepDB"))
+        {
+            logger.LogInformation("Ilustrações RepDB já importadas; nenhuma nova consulta ao dataset foi necessária.");
+            return;
+        }
+
+        const string datasetUrl = "https://raw.githubusercontent.com/RepDB/exercise-dataset/main/exercises.json";
+        const string imageBase = "https://raw.githubusercontent.com/RepDB/exercise-dataset/main/";
+        const string sourceUrl = "https://github.com/RepDB/exercise-dataset";
+        RepDbSeedRoot? root;
+        try
+        {
+            using var client = httpClientFactory.CreateClient();
+            client.Timeout = TimeSpan.FromSeconds(25);
+            using var response = await client.GetAsync(datasetUrl, HttpCompletionOption.ResponseHeadersRead);
+            response.EnsureSuccessStatusCode();
+            await using var stream = await response.Content.ReadAsStreamAsync();
+            root = await JsonSerializer.DeserializeAsync<RepDbSeedRoot>(stream, new JsonSerializerOptions
+            {
+                PropertyNameCaseInsensitive = true
+            });
+        }
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or JsonException)
+        {
+            logger.LogWarning(exception, "Não foi possível consultar o dataset RepDB; a importação de ilustrações será tentada novamente em uma próxima inicialização.");
+            return;
+        }
+
+        if (root?.Exercises is not { Count: > 0 })
+        {
+            logger.LogWarning("O dataset RepDB não retornou exercícios válidos; a importação foi ignorada.");
+            return;
+        }
+
+        var catalog = await db.ExerciciosCatalogo
+            .Where(item => item.Ativo)
+            .Include(item => item.Sinonimos)
+            .Include(item => item.Imagens)
+            .ToListAsync();
+        var index = new Dictionary<string, ExercicioCatalogo?>(StringComparer.Ordinal);
+
+        void AddIndex(string name, ExercicioCatalogo exercise)
+        {
+            var key = ExercicioCatalogoMatcher.Normalizar(name);
+            if (key.Length == 0) return;
+            if (!index.TryGetValue(key, out var current)) index[key] = exercise;
+            else if (current?.Id != exercise.Id) index[key] = null;
+        }
+
+        foreach (var exercise in catalog)
+        {
+            AddIndex(exercise.Nome, exercise);
+            foreach (var alias in exercise.Sinonimos) AddIndex(alias.Nome, exercise);
+        }
+
+        var added = 0;
+        foreach (var item in root.Exercises)
+        {
+            var key = ExercicioCatalogoMatcher.Normalizar(item.NameEn ?? string.Empty);
+            if (!index.TryGetValue(key, out var exercise) || exercise is null || item.Images?.Flat is null)
+                continue;
+
+            var flat = item.Images.Flat;
+            var candidates = new List<(string Path, string Title, string Description)>();
+            if (!string.IsNullOrWhiteSpace(flat.Start) || !string.IsNullOrWhiteSpace(flat.Peak))
+            {
+                if (!string.IsNullOrWhiteSpace(flat.Start))
+                    candidates.Add((flat.Start, "Posição inicial", "Ilustração da posição inicial do movimento."));
+                if (!string.IsNullOrWhiteSpace(flat.Peak))
+                    candidates.Add((flat.Peak, "Posição de pico", "Ilustração do ponto de maior amplitude ou contração."));
+            }
+            else if (!string.IsNullOrWhiteSpace(flat.Main))
+            {
+                candidates.Add((flat.Main, "Demonstração", "Ilustração de referência do exercício."));
+            }
+
+            var existing = exercise.Imagens.Select(image => image.UrlExterna).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var nextOrder = exercise.Imagens.Count;
+            foreach (var candidate in candidates)
+            {
+                var relativePath = candidate.Path.Replace("\\", "/").TrimStart('/');
+                if (!relativePath.StartsWith("images/flat/", StringComparison.OrdinalIgnoreCase)
+                    || relativePath.Contains("..", StringComparison.Ordinal))
+                    continue;
+
+                var url = imageBase + relativePath;
+                if (!existing.Add(url)) continue;
+
+                db.ImagensExercicios.Add(new ImagemExercicio
+                {
+                    ExercicioCatalogoId = exercise.Id,
+                    Titulo = $"RepDB · {candidate.Title}",
+                    DescricaoEtapa = candidate.Description,
+                    UrlExterna = url,
+                    Ordem = nextOrder++,
+                    Origem = "RepDB",
+                    Licenca = "Free tier; commercial in-app + attribution",
+                    Fonte = sourceUrl
+                });
+                added++;
+            }
+        }
+
+        if (added > 0)
+            await db.SaveChangesAsync();
+
+        logger.LogInformation(
+            "Ilustrações RepDB vinculadas por nome exato. Novas imagens: {ImagesAdded}; exercícios no índice: {IndexedExercises}",
+            added,
+            index.Values.Count(value => value is not null));
     }
 
     private static async Task SeedImagesAsync(AppDbContext db, IWebHostEnvironment environment, ILogger logger)
@@ -285,5 +401,29 @@ public static class ExercicioCatalogoSeeder
         public string? Name { get; set; }
         public List<string>? Images { get; set; }
         public List<string>? Instructions { get; set; }
+    }
+
+    private sealed class RepDbSeedRoot
+    {
+        public List<RepDbExerciseSeed> Exercises { get; set; } = [];
+    }
+
+    private sealed class RepDbExerciseSeed
+    {
+        [JsonPropertyName("name_en")]
+        public string? NameEn { get; set; }
+        public RepDbImagesSeed? Images { get; set; }
+    }
+
+    private sealed class RepDbImagesSeed
+    {
+        public RepDbFlatImagesSeed? Flat { get; set; }
+    }
+
+    private sealed class RepDbFlatImagesSeed
+    {
+        public string? Main { get; set; }
+        public string? Start { get; set; }
+        public string? Peak { get; set; }
     }
 }

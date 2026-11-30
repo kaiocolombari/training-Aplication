@@ -1,7 +1,7 @@
 import { Navigate, Outlet, useLocation } from "react-router";
 import { useAuth } from "../context/authContext";
 import { ApiError } from "../service/api";
-import { Skeleton } from "./Skeleton";
+import { LoadingScreen } from "./LoadingScreen";
 import LandingPublica from "../screen/LandingPublica";
 
 export default function ProtectedLayout() {
@@ -9,28 +9,7 @@ export default function ProtectedLayout() {
     const location = useLocation();
 
     if (isLoading) {
-        return (
-            <main className="grid min-h-screen place-items-center bg-[#f7f7f7] px-6">
-                <section
-                    aria-live="polite"
-                    aria-busy="true"
-                    className="w-full max-w-sm rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl shadow-zinc-900/5"
-                >
-                    <div className="flex items-center gap-3">
-                        <Skeleton className="h-10 w-10 rounded-xl" />
-                        <div className="flex-1 space-y-2">
-                            <Skeleton className="h-3 w-32" />
-                            <Skeleton className="h-2.5 w-48" />
-                        </div>
-                    </div>
-                    <Skeleton className="mt-7 h-2.5 w-full" />
-                    <Skeleton className="mt-3 h-2.5 w-4/5" />
-                    <p className="mt-5 text-[11px] font-medium text-zinc-500">
-                        Verificando sua sessão segura...
-                    </p>
-                </section>
-            </main>
-        );
+        return <LoadingScreen title="Verificando sua sessão" description="Estamos validando seu acesso e preparando seu ambiente de trabalho." eyebrow="SESSÃO SEGURA" />;
     }
 
     if (!user && isError && !(error instanceof ApiError && error.status === 401)) {

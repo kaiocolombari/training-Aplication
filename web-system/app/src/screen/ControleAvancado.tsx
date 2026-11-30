@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { createPortal } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
     BsActivity,
@@ -296,17 +297,21 @@ const categorias = [
     "Inteligência",
 ] as const;
 
-export default function ControleAvancado({
+export function ControleEstatistico({
     isAdmin,
     autorizado,
     personais,
     alunosDisponiveis,
+    alunoInicialId,
+    contextoAluno = false,
     onBack,
 }: {
     isAdmin: boolean;
     autorizado: boolean;
     personais: PersonalResumoApi[];
     alunosDisponiveis: AlunoMonitoramentoOption[];
+    alunoInicialId?: string;
+    contextoAluno?: boolean;
     onBack: () => void;
 }) {
     const queryClient = useQueryClient();
@@ -322,9 +327,27 @@ export default function ControleAvancado({
     const [segmentacao, setSegmentacao] = useState("grupo-muscular");
     const [excluirIncompletos, setExcluirIncompletos] = useState(true);
     const [exibirVariabilidade, setExibirVariabilidade] = useState(true);
-    const [alunoSelecionadoId, setAlunoSelecionadoId] = useState("");
+    const [alunoSelecionadoId, setAlunoSelecionadoId] = useState(alunoInicialId ?? "");
     const [salvandoAnalise, setSalvandoAnalise] = useState(false);
     const [mensagemAnalise, setMensagemAnalise] = useState("");
+
+    useEffect(() => {
+        if (alunoInicialId) setAlunoSelecionadoId(alunoInicialId);
+    }, [alunoInicialId]);
+
+    useEffect(() => {
+        if (!selecionada) return;
+        const overflowAnterior = document.body.style.overflow;
+        const fecharComEscape = (event: KeyboardEvent) => {
+            if (event.key === "Escape") setSelecionada(null);
+        };
+        document.body.style.overflow = "hidden";
+        window.addEventListener("keydown", fecharComEscape);
+        return () => {
+            document.body.style.overflow = overflowAnterior;
+            window.removeEventListener("keydown", fecharComEscape);
+        };
+    }, [selecionada]);
 
     const alunoSelecionado = alunosDisponiveis.find(aluno => aluno.id === alunoSelecionadoId);
     const fichaQuery = useQuery({
@@ -354,7 +377,7 @@ export default function ControleAvancado({
             personalId: personal.id,
             config: await adminExtrasService.obterConfiguracao(personal.id),
         }))),
-        enabled: isAdmin && personais.length > 0,
+        enabled: !contextoAluno && isAdmin && personais.length > 0,
     });
     const configuracoesPorPersonal = useMemo(
         () => new Map((permissoesQuery.data ?? []).map(item => [item.personalId, item.config])),
@@ -584,7 +607,7 @@ export default function ControleAvancado({
 
     return (
         <section className="controle-avancado w-full max-w-[1500px] space-y-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
+            {!contextoAluno && <div className="flex flex-wrap items-center justify-between gap-3">
                 <button
                     onClick={() => {
                         setAlunoSelecionadoId("");
@@ -610,7 +633,7 @@ export default function ControleAvancado({
                         <BsShieldLock /> Área de acesso controlado
                     </span>
                 </div>
-            </div>
+            </div>}
             {(fichaQuery.isLoading || ciclosQuery.isLoading) && <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4 text-[11px] text-[var(--text-muted)]">Carregando ficha, ciclos de volume e histórico estatístico do aluno...</div>}
             {fichaQuery.isError && <div role="alert" className="rounded-xl border border-[var(--danger)]/20 bg-[var(--danger-soft)] p-4 text-[11px] text-[var(--danger)]">Não foi possível carregar os dados deste aluno. Confira a conexão com a API e tente novamente.</div>}
             {ciclosQuery.isError && <div role="alert" className="rounded-xl border border-amber-500/20 bg-amber-500/5 p-4 text-[11px] text-amber-700">Não foi possível carregar os ciclos de volume. As ferramentas que dependem desses registros poderão apresentar resultados incompletos.</div>}
@@ -620,18 +643,20 @@ export default function ControleAvancado({
                 <div className="relative grid gap-6 xl:grid-cols-[1.3fr_.7fr] xl:items-end">
                     <div>
                         <p className="inline-flex items-center gap-2 text-[9px] font-bold uppercase tracking-[.18em] text-[var(--accent-text)]">
-                            <BsStars /> GGP / Advanced Intelligence
+                            <BsStars /> {contextoAluno ? "GGP / Statistical Workspace" : "GGP / Advanced Intelligence"}
                         </p>
                         <h1 className="mt-3 text-[27px] font-semibold tracking-[-.05em] text-[var(--text-primary)] sm:text-[34px]">
-                            Central de análise avançada
+                            {contextoAluno ? "Análises estatísticas" : "Central de análise avançada"}
                         </h1>
                         <p className="mt-3 max-w-[680px] text-[11px] leading-6 text-[var(--text-secondary)]">
-                            Um ambiente para transformar histórico de treinamento em evidências
-                            úteis. Primeiro, análises estatísticas transparentes e configuráveis.
-                            Depois, modelos de aprendizado de máquina com explicabilidade e
-                            validação humana.
+                            {contextoAluno
+                                ? `Explore indicadores, tendências e comparações calculadas a partir dos registros de ${alunoSelecionado?.nomeCompleto ?? "este aluno"}.`
+                                : "Um ambiente para transformar histórico de treinamento em evidências úteis. Primeiro, análises estatísticas transparentes e configuráveis. Depois, modelos de aprendizado de máquina com explicabilidade e validação humana."}
                         </p>
                         <div className="mt-5 flex flex-wrap gap-2">
+                            {contextoAluno ? (
+                                <span className="rounded-full bg-[var(--surface-tertiary)] px-3 py-1.5 text-[9px] text-[var(--text-secondary)]">Ferramentas estatísticas do aluno</span>
+                            ) : <>
                             <span className="rounded-full bg-[var(--surface-tertiary)] px-3 py-1.5 text-[9px] text-[var(--text-secondary)]">
                                 22 ferramentas planejadas
                             </span>
@@ -641,6 +666,7 @@ export default function ControleAvancado({
                             <span className="rounded-full bg-[var(--surface-tertiary)] px-3 py-1.5 text-[9px] text-[var(--text-secondary)]">
                                 4 módulos ML futuro
                             </span>
+                            </>}
                         </div>
                     </div>
                     <div className="grid grid-cols-2 gap-2">
@@ -656,17 +682,17 @@ export default function ControleAvancado({
                         <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface-secondary)] p-4">
                             <BsCpu className="text-lg text-[var(--accent)]" />
                             <p className="mt-3 text-[9px] text-[var(--text-muted)]">
-                                Motor analítico
+                                {contextoAluno ? "Motor estatístico" : "Motor analítico"}
                             </p>
                             <p className="mt-1 text-[12px] font-semibold text-[var(--text-primary)]">
-                                Estatística + ML
+                                {contextoAluno ? "Indicadores e tendências" : "Estatística + ML"}
                             </p>
                         </div>
                     </div>
                 </div>
             </header>
 
-            <div className="grid gap-3 md:grid-cols-2">
+            {!contextoAluno && <div className="grid gap-3 md:grid-cols-2">
                 <button
                     onClick={() => {
                         setModo("estatistico");
@@ -719,9 +745,9 @@ export default function ControleAvancado({
                         decisão.
                     </p>
                 </button>
-            </div>
+            </div>}
 
-            {modo === "inteligente" && (
+            {!contextoAluno && modo === "inteligente" && (
                 <section className="rounded-2xl border border-sky-500/20 bg-sky-500/5 p-4 sm:p-5">
                     <div className="flex items-start gap-3">
                         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-sky-500/10 text-sky-600">
@@ -996,16 +1022,23 @@ export default function ControleAvancado({
                 )}
             </section>
 
-            {detalhe && (
-                <section className="rounded-2xl border border-[var(--accent)]/30 bg-[var(--surface)] p-5 sm:p-6">
+            {detalhe && typeof document !== "undefined" && createPortal((
+                <div
+                    className="ui-modal-backdrop fixed inset-0 z-[80] flex items-center justify-center bg-[var(--overlay)] p-2 sm:p-5"
+                    role="presentation"
+                    onMouseDown={event => {
+                        if (event.target === event.currentTarget) setSelecionada(null);
+                    }}
+                >
+                <section role="dialog" aria-modal="true" aria-labelledby="titulo-ferramenta-analise" className="max-h-[94vh] w-full max-w-[1120px] overflow-y-auto rounded-2xl border border-[var(--border)] bg-[var(--modal-bg)] p-4 shadow-2xl sm:p-6">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                         <div>
                             <p className="text-[9px] font-bold uppercase tracking-[.15em] text-[var(--accent-text)]">
-                                Especificação da ferramenta
+                                Análise em foco · {modo === "estatistico" ? "Motor estatístico" : "Laboratório inteligente"}
                             </p>
-                            <h3 className="mt-1 text-[17px] font-semibold text-[var(--text-primary)]">
+                            <h2 id="titulo-ferramenta-analise" className="mt-1 text-[17px] font-semibold text-[var(--text-primary)]">
                                 {detalhe.nome}
-                            </h3>
+                            </h2>
                             <p className="mt-1 text-[10px] text-[var(--text-muted)]">
                                 {detalhe.categoria} · {detalhe.fase}
                             </p>
@@ -1013,7 +1046,7 @@ export default function ControleAvancado({
                         <button
                             onClick={() => setSelecionada(null)}
                             aria-label="Fechar detalhe"
-                            className="grid h-8 w-8 place-items-center rounded-lg border border-[var(--border)] text-[var(--text-muted)]"
+                            className="sticky top-0 grid h-9 w-9 shrink-0 place-items-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] transition hover:border-[var(--accent)] hover:text-[var(--accent-text)]"
                         >
                             <BsX />
                         </button>
@@ -1111,7 +1144,8 @@ export default function ControleAvancado({
                         </span>
                     </div>
                 </section>
-            )}
+                </div>
+            ), document.body)}
 
             {modo === "estatistico" && (
                 <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5">
@@ -1125,13 +1159,125 @@ export default function ControleAvancado({
                 </section>
             )}
 
-            {renderPermissoesAdmin()}
+            {!contextoAluno && renderPermissoesAdmin()}
             <p className="flex items-start gap-2 px-1 text-[9px] leading-5 text-[var(--text-muted)]">
                 <BsEye className="mt-0.5 shrink-0" />
                 Toda análise deverá exibir período, filtros, fonte dos dados, tamanho da amostra e
                 limitações. Correlação não representa causalidade; previsões são apoio à decisão e
                 exigem revisão do profissional.
             </p>
+        </section>
+    );
+}
+
+export default function ControleAvancado({
+    isAdmin,
+    autorizado,
+    personais,
+    onBack,
+}: {
+    isAdmin: boolean;
+    autorizado: boolean;
+    personais: PersonalResumoApi[];
+    onBack: () => void;
+}) {
+    const podeAcessar = isAdmin || autorizado;
+    const queryClient = useQueryClient();
+    const [atualizandoPermissaoId, setAtualizandoPermissaoId] = useState<string | null>(null);
+    const [mensagemPermissao, setMensagemPermissao] = useState("");
+    const permissoesQuery = useQuery({
+        queryKey: ["controle-avancado", "permissoes", personais.map(item => item.id).join("|")],
+        queryFn: async () => Promise.all(personais.map(async personal => ({
+            personalId: personal.id,
+            config: await adminExtrasService.obterConfiguracao(personal.id),
+        }))),
+        enabled: isAdmin && personais.length > 0,
+    });
+    const configuracoesPorPersonal = useMemo(
+        () => new Map((permissoesQuery.data ?? []).map(item => [item.personalId, item.config])),
+        [permissoesQuery.data],
+    );
+
+    async function alternarAcessoPersonal(personalId: string, habilitado: boolean) {
+        const config = configuracoesPorPersonal.get(personalId);
+        if (!config) return;
+        setAtualizandoPermissaoId(personalId);
+        setMensagemPermissao("");
+        try {
+            await adminExtrasService.salvarConfiguracao({ ...config, personalId, controleAvancadoHabilitado: !habilitado });
+            await queryClient.invalidateQueries({ queryKey: ["controle-avancado", "permissoes"] });
+            setMensagemPermissao("Acesso atualizado. O profissional verá a alteração ao atualizar a sessão.");
+        } catch {
+            setMensagemPermissao("Não foi possível atualizar a permissão deste profissional.");
+        } finally {
+            setAtualizandoPermissaoId(null);
+        }
+    }
+
+    return (
+        <section className="w-full max-w-[1200px] space-y-5">
+            <button type="button" onClick={onBack} className="inline-flex h-9 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 text-[10px] font-semibold text-[var(--text-secondary)] transition hover:bg-[var(--row-hover)]">
+                <BsArrowLeft /> Voltar
+            </button>
+            <header className="relative overflow-hidden rounded-3xl border border-[var(--border)] bg-[var(--surface)] p-6 sm:p-8">
+                <div className="pointer-events-none absolute -right-12 -top-24 h-72 w-72 rounded-full bg-[var(--accent)] opacity-[.08] blur-3xl" />
+                <div className="relative max-w-3xl">
+                    <p className="inline-flex items-center gap-2 text-[9px] font-bold uppercase tracking-[.18em] text-[var(--accent-text)]"><BsCpu /> GGP / Machine Learning Lab</p>
+                    <h1 className="mt-3 text-[27px] font-semibold tracking-[-.05em] text-[var(--text-primary)] sm:text-[34px]">Laboratório de inteligência artificial</h1>
+                    <p className="mt-3 text-[11px] leading-6 text-[var(--text-secondary)]">
+                        Este espaço será dedicado exclusivamente a modelos de aprendizado de máquina: previsões explicáveis, identificação de padrões e apoio à decisão profissional. As ferramentas estatísticas já disponíveis foram integradas ao Controle do Aluno.
+                    </p>
+                    <span className="mt-5 inline-flex items-center gap-2 rounded-full bg-amber-500/10 px-3 py-1.5 text-[9px] font-semibold text-amber-700"><BsStars /> Laboratório em preparação · sem modelos ativos</span>
+                </div>
+            </header>
+            {!podeAcessar ? (
+                <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
+                    <div className="flex items-start gap-3">
+                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[var(--surface-tertiary)] text-[var(--text-muted)]"><BsShieldLock /></span>
+                        <div><h2 className="text-[12px] font-semibold text-[var(--text-primary)]">Acesso controlado</h2><p className="mt-1 text-[10px] leading-5 text-[var(--text-muted)]">Quando os modelos estiverem disponíveis, o administrador poderá conceder acesso ao laboratório por profissional.</p></div>
+                    </div>
+                </section>
+            ) : (
+                <div className="grid gap-3 md:grid-cols-3">
+                    {[
+                        { titulo: "Dataset e qualidade", detalhe: "Coleta longitudinal, consistência, dados ausentes e anonimização." },
+                        { titulo: "Treinamento e validação", detalhe: "Métricas, conjuntos de validação, comparação e prevenção de vazamento." },
+                        { titulo: "Inferência explicável", detalhe: "Evidências, incerteza, versão do modelo e revisão humana." },
+                    ].map((item, index) => (
+                        <article key={item.titulo} className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
+                            <span className="grid h-9 w-9 place-items-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent-text)]">{index === 0 ? <BsDatabase /> : index === 1 ? <BsDiagram3 /> : <BsEye />}</span>
+                            <p className="mt-4 text-[9px] font-bold uppercase tracking-[.14em] text-[var(--text-muted)]">Etapa 0{index + 1}</p>
+                            <h2 className="mt-1 text-[12px] font-semibold text-[var(--text-primary)]">{item.titulo}</h2>
+                            <p className="mt-2 text-[10px] leading-5 text-[var(--text-secondary)]">{item.detalhe}</p>
+                        </article>
+                    ))}
+                </div>
+            )}
+            {isAdmin && (
+                <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
+                    <div>
+                        <p className="text-[9px] font-bold uppercase tracking-[.15em] text-[var(--accent-text)]">Administração</p>
+                        <h2 className="mt-1 text-[13px] font-semibold text-[var(--text-primary)]">Acesso às análises por profissional</h2>
+                        <p className="mt-1 text-[10px] leading-5 text-[var(--text-muted)]">Esta permissão controla as ferramentas estatísticas dentro do Controle do Aluno e o futuro laboratório de ML.</p>
+                    </div>
+                    {permissoesQuery.isError ? <p role="alert" className="mt-3 text-[10px] text-[var(--danger)]">Não foi possível carregar as permissões.</p> : null}
+                    <div className="mt-3 divide-y divide-[var(--border)]">
+                        {permissoesQuery.isLoading ? <p className="py-3 text-[10px] text-[var(--text-muted)]">Carregando profissionais...</p> : personais.map(personal => {
+                            const ativo = configuracoesPorPersonal.get(personal.id)?.controleAvancadoHabilitado ?? false;
+                            return (
+                                <div key={personal.id} className="flex flex-wrap items-center justify-between gap-3 py-3">
+                                    <div className="min-w-0"><p className="text-[10px] font-semibold text-[var(--text-primary)]">{personal.nomeCompleto}</p><p className="mt-0.5 truncate text-[9px] text-[var(--text-muted)]">{personal.email}</p></div>
+                                    <button type="button" disabled={atualizandoPermissaoId === personal.id || !configuracoesPorPersonal.has(personal.id)} onClick={() => void alternarAcessoPersonal(personal.id, ativo)} className={ativo ? "inline-flex h-8 items-center gap-2 rounded-lg bg-[var(--success-soft)] px-3 text-[9px] font-semibold text-[var(--success)] disabled:opacity-50" : "inline-flex h-8 items-center gap-2 rounded-lg border border-[var(--border)] px-3 text-[9px] font-semibold text-[var(--text-secondary)] disabled:opacity-50"}>
+                                        {atualizandoPermissaoId === personal.id ? "Salvando..." : ativo ? <><BsToggleOn className="text-lg" /> Revogar acesso</> : <><BsToggleOff className="text-lg" /> Conceder acesso</>}
+                                    </button>
+                                </div>
+                            );
+                        })}
+                    </div>
+                    {mensagemPermissao && <p role="status" className="mt-3 text-[10px] text-[var(--text-secondary)]">{mensagemPermissao}</p>}
+                </section>
+            )}
+            <p className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-4 text-[10px] leading-5 text-[var(--text-muted)]">Nenhum modelo fará alterações automáticas em treino, carga ou conduta. Toda recomendação futura deverá apresentar limitações e exigir validação do profissional.</p>
         </section>
     );
 }

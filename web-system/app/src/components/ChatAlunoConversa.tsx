@@ -5,6 +5,8 @@ import type { HubConnection } from "@microsoft/signalr";
 import { comunicacaoService, type ContextoChatAluno, type MensagemEquipe } from "../service/comunicacaoService";
 import { useAuth } from "../context/authContext";
 import { createChatConnection, startChatConnection } from "../service/chatRealtimeService";
+import { LoadingState } from "./LoadingState";
+import { interpretarAcaoFicha, interpretarAuditoria } from "../utils/interpretarHistorico";
 
 function horario(valor: string) {
     return new Intl.DateTimeFormat("pt-BR", {
@@ -143,7 +145,7 @@ function ContextoAluno({
                 <div className="mt-3 space-y-3">
                     {contexto.historicoAvaliacoes.slice(0, 5).map(item => (
                         <div key={item.id} className="border-l-2 border-[var(--accent)] pl-3">
-                            <p className="text-[9px] font-semibold text-[var(--text-primary)]">Avaliação #{item.numeroAvaliacao} · {item.acao}</p>
+                            <p className="text-[9px] font-semibold text-[var(--text-primary)]">Avaliação #{item.numeroAvaliacao} · {interpretarAcaoFicha(item.acao, item.resumo)}</p>
                             <p className="mt-0.5 text-[9px] leading-4 text-[var(--text-muted)]">{item.resumo}</p>
                             <p className="mt-0.5 text-[8px] text-[var(--text-muted)]">{item.usuarioNome} ({item.usuarioTipo}) · {horario(item.criadoEm)}</p>
                             {item.dadosJson ? <details className="mt-1">
@@ -157,11 +159,15 @@ function ContextoAluno({
             {contexto?.atividades.length ? <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4">
                 <h4 className="flex items-center gap-2 text-[10px] font-semibold text-[var(--text-primary)]"><BsClockHistory /> Atividades registradas</h4>
                 <div className="mt-3 space-y-2">
-                    {contexto.atividades.slice(0, 5).map((item, index) => <div key={index}>
-                        <p className="text-[9px] text-[var(--text-secondary)]">{item.resumo || item.acao}</p>
-                        <p className="text-[8px] text-[var(--text-muted)]">{item.usuarioNome} ({item.usuarioTipo}) · {item.metodoHttp} · HTTP {item.statusCode} · {horario(item.criadoEm)}</p>
-                        {item.rota ? <p className="mt-0.5 break-all text-[8px] text-[var(--text-muted)]">{item.rota}</p> : null}
-                    </div>)}
+                    {contexto.atividades.slice(0, 5).map((item, index) => {
+                        const interpretacao = interpretarAuditoria(item);
+                        return <div key={index}>
+                            <p className="text-[9px] font-semibold text-[var(--text-primary)]">{interpretacao.titulo}</p>
+                            <p className="mt-0.5 text-[9px] leading-4 text-[var(--text-secondary)]">{interpretacao.descricao}</p>
+                            <p className="text-[8px] text-[var(--text-muted)]">{item.usuarioNome} ({item.usuarioTipo}) · {interpretacao.resultado} · {horario(item.criadoEm)}</p>
+                            {item.rota ? <details className="mt-0.5"><summary className="cursor-pointer text-[8px] text-[var(--accent-text)]">Detalhes técnicos</summary><p className="mt-0.5 break-all font-mono text-[8px] text-[var(--text-muted)]">{item.metodoHttp} {item.rota} · HTTP {item.statusCode}</p></details> : null}
+                        </div>;
+                    })}
                 </div>
             </section> : null}
         </aside>
@@ -435,7 +441,7 @@ export default function ChatAlunoConversa({
                 </header>
 
                 <div className="flex min-h-[280px] max-h-[440px] flex-col gap-3 overflow-y-auto bg-[var(--surface-secondary)]/55 p-4">
-                    {carregando && <p className="py-10 text-center text-[10px] text-[var(--text-muted)]">Carregando conversas...</p>}
+                    {carregando && <LoadingState label="Carregando conversas..." className="py-10 text-[10px]" />}
                     {!carregando && contatos.length === 0 && (
                         <div className="m-auto max-w-xs py-8 text-center">
                             <BsChatDots className="mx-auto text-2xl text-[var(--text-muted)]" />
@@ -451,7 +457,7 @@ export default function ChatAlunoConversa({
                             <p className="mt-1 text-[9px] text-[var(--text-muted)]">Envie a primeira mensagem para {nomeContato}.</p>
                         </div>
                     )}
-                    {mensagens.isLoading && conversaId && <p className="py-8 text-center text-[10px] text-[var(--text-muted)]">Carregando mensagens...</p>}
+                    {mensagens.isLoading && conversaId && <LoadingState label="Carregando mensagens..." className="py-8 text-[10px]" />}
                     {mensagens.isError && <p role="alert" className="rounded-lg bg-[var(--danger-soft)] p-3 text-[10px] text-[var(--danger)]">Não foi possível carregar as mensagens. Tente novamente.</p>}
                     {(mensagens.data ?? []).map(item => {
                         const propria = item.remetenteId === user?.usuarioId;

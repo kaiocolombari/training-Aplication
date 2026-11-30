@@ -16,6 +16,7 @@ import {
     assessmentScheduleService,
     type AgendaAvaliacaoApi,
 } from "../service/assessmentScheduleService";
+import { LoadingState } from "./LoadingState";
 
 type Props = { alunoId: string; avaliacoes: AvaliacaoFisica[] };
 type EventoCalendario = {
@@ -266,7 +267,7 @@ export default function AssessmentScheduleCalendar({ alunoId, avaliacoes }: Prop
             )}
 
             {erro && <button type="button" onClick={() => void carregar()} className="w-full border-t border-[var(--border)] px-4 py-3 text-left text-[10px] text-red-600">{erro} · Clique para tentar novamente.</button>}
-            {carregando && <div className="border-t border-[var(--border)] px-4 py-3 text-[10px] text-[var(--text-muted)]"><BsClockHistory className="mr-2 inline" />Carregando agenda...</div>}
+            {carregando && <div className="border-t border-[var(--border)] px-4 py-3"><LoadingState label="Carregando agenda..." className="justify-start text-[10px]" /></div>}
 
             {modalAberto && (
                 <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/45 p-4" onMouseDown={event => { if (event.target === event.currentTarget) setModalAberto(false); }}>

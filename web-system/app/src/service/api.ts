@@ -45,6 +45,8 @@ async function fetchWithTimeout(
     timeoutMs = 15_000,
 ): Promise<Response> {
     const controller = new AbortController();
+    const startedAt = Date.now();
+    let responseStatus: number | null = null;
     let expirou = false;
     const timeout = setTimeout(() => {
         expirou = true;
@@ -57,6 +59,7 @@ async function fetchWithTimeout(
 
     try {
         const response = await fetch(url, { ...options, signal: controller.signal });
+        responseStatus = response.status;
         if (monitorarLeitura && response.status >= 400 && response.status !== 401 && response.status !== 403) {
             notifyApiReadFailure(
                 endpoint,
@@ -74,6 +77,11 @@ async function fetchWithTimeout(
         throw new ApiError(message, 0, error);
     } finally {
         clearTimeout(timeout);
+        if (import.meta.env.DEV && endpoint.startsWith("/api/auth/")) {
+            console.info(
+                `[AUTH] ${options.method ?? "GET"} ${endpoint} -> ${responseStatus ?? "network error"} (${Date.now() - startedAt} ms)`,
+            );
+        }
         if (monitorarLeitura && typeof window !== "undefined") {
             window.dispatchEvent(new Event(API_READ_FINISHED_EVENT));
         }
@@ -197,7 +205,7 @@ export async function api<T = unknown>(
         credentials: "include",
     }, endpointPath, method === "GET" && !endpointPath.startsWith("/api/auth/"), timeoutMs);
 
-    if (response.ok && ["/api/auth/login", "/api/auth/register", "/api/auth/logout"].includes(endpointPath)) {
+    if (response.ok && ["/api/auth/login", "/api/auth/register", "/api/auth/register/invite", "/api/auth/logout"].includes(endpointPath)) {
         // O token anterior pode ter sido emitido para a identidade anônima ou para a sessão encerrada.
         csrfToken = null;
     }

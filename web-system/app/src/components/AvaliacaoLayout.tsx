@@ -5,6 +5,7 @@ import NavTool from "../components/navTool";
 import { useAvaliacao } from "../context/avaliacaoContext";
 import { cadastroService, mapearAvaliacaoApiParaFisica } from "../service/cadastroService";
 import { API_READ_FINISHED_EVENT, API_READ_STARTED_EVENT } from "../service/api";
+import { LoadingState } from "./LoadingState";
 
 export default function AvaliacaoLayout() {
     const {
@@ -150,9 +151,8 @@ export default function AvaliacaoLayout() {
                         </div>
                     </div>
                     {mostrarLoadingApi && (
-                        <div role="status" aria-live="polite" className="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--accent-soft)] px-5 py-2 text-xs font-medium text-[var(--accent-text)]">
-                            <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-r-transparent" />
-                            Carregando dados da API...
+                        <div className="border-b border-[var(--border)] bg-[var(--accent-soft)] px-5 py-2 text-[var(--accent-text)]">
+                            <LoadingState label="Carregando dados da API..." className="justify-start text-[11px] font-medium" />
                         </div>
                     )}
                     {precisaInicializarFicha ? (

@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from "react";
-import { View, type ViewStyle } from "react-native";
+import { Text, View, type ViewStyle } from "react-native";
+import { ShieldCheck } from "lucide-react-native";
 import Animated, {
   cancelAnimation,
   Easing,
@@ -7,6 +8,7 @@ import Animated, {
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withSequence,
   withRepeat,
   withTiming,
 } from "react-native-reanimated";
@@ -183,19 +185,65 @@ export function TeamSkeleton() {
 }
 
 export function AppBootSkeleton() {
+  const rotation = useSharedValue(0);
+  const innerRotation = useSharedValue(0);
+  const progressSweep = useSharedValue(-88);
+  const pulse = useSharedValue(0.88);
+  const reduceMotion = useReducedMotion();
+
+  useEffect(() => {
+    if (reduceMotion) {
+      rotation.value = 0;
+      innerRotation.value = 0;
+      progressSweep.value = 0;
+      pulse.value = 1;
+      return;
+    }
+
+    rotation.value = withRepeat(withTiming(1, { duration: 7200, easing: Easing.linear, reduceMotion: ReduceMotion.System }), -1, false);
+    innerRotation.value = withRepeat(withTiming(1, { duration: 5200, easing: Easing.linear, reduceMotion: ReduceMotion.System }), -1, false);
+    progressSweep.value = withRepeat(withTiming(88, { duration: 1500, easing: Easing.inOut(Easing.ease), reduceMotion: ReduceMotion.System }), -1, true);
+    pulse.value = withRepeat(withSequence(
+      withTiming(1, { duration: 1050, easing: Easing.inOut(Easing.ease), reduceMotion: ReduceMotion.System }),
+      withTiming(0.88, { duration: 1050, easing: Easing.inOut(Easing.ease), reduceMotion: ReduceMotion.System }),
+    ), -1, false);
+
+    return () => {
+      cancelAnimation(rotation);
+      cancelAnimation(innerRotation);
+      cancelAnimation(progressSweep);
+      cancelAnimation(pulse);
+    };
+  }, [innerRotation, progressSweep, pulse, reduceMotion, rotation]);
+
+  const outerStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${rotation.value * 360}deg` }] }));
+  const innerStyle = useAnimatedStyle(() => ({ transform: [{ rotate: `${innerRotation.value * -360}deg` }] }));
+  const progressStyle = useAnimatedStyle(() => ({ transform: [{ translateX: progressSweep.value }] }));
+  const pulseStyle = useAnimatedStyle(() => ({ opacity: pulse.value, transform: [{ scale: pulse.value }] }));
+
   return (
-    <View className="flex-1 items-center justify-center bg-[#F3F1EB] px-8">
-      <SkeletonPulse className="w-full max-w-[300px] items-center">
-        <View className="h-16 w-16 items-center justify-center rounded-[22px] bg-ink"><View className="h-7 w-7 rounded-lg bg-lime/80" /></View>
-        <SkeletonBlock width={154} height={11} className="mt-5" />
-        <SkeletonBlock width={108} height={8} className="mt-2" />
-        <View className="mt-10 w-full rounded-[24px] border border-line bg-white p-5">
-          <SkeletonBlock width="48%" height={9} />
-          <SkeletonBlock width="76%" height={22} radius={8} className="mt-4" />
-          <SkeletonBlock width="58%" height={8} className="mt-3" />
-          <SkeletonBlock height={44} radius={14} className="mt-6" />
+    <View accessible accessibilityRole="progressbar" accessibilityLabel="Validando sessão e preparando o aplicativo" className="flex-1 items-center justify-center bg-[#F3F1EB] px-8">
+      <View className="w-full max-w-[300px] items-center">
+        <View className="h-36 w-36 items-center justify-center">
+          <Animated.View style={outerStyle} className="absolute h-32 w-32 rounded-full border-2 border-dashed border-[#A7B18D]" />
+          <Animated.View style={innerStyle} className="absolute h-24 w-24 rounded-full border border-[#C8EF73]" />
+          <Animated.View style={pulseStyle} className="h-[68px] w-[68px] items-center justify-center rounded-[24px] bg-ink shadow-lg shadow-[#17211B]/15">
+            <ShieldCheck color="#C8EF73" size={31} strokeWidth={2.2} />
+          </Animated.View>
         </View>
-      </SkeletonPulse>
+
+        <Text className="mt-5 text-[9px] font-extrabold uppercase tracking-[2.2px] text-[#78836B]">TREINO SYSTEM</Text>
+        <Text className="mt-2 text-center text-[23px] font-black tracking-[-0.8px] text-ink">Preparando seu espaço</Text>
+        <Text className="mt-2 max-w-[260px] text-center text-[11px] leading-5 text-[#7D8278]">Validando sua sessão e organizando seus dados com segurança.</Text>
+
+        <View className="mt-7 h-1 w-44 overflow-hidden rounded-full bg-[#E0DED5]">
+          <Animated.View style={progressStyle} className="h-full w-1/2 rounded-full bg-[#82945E]" />
+        </View>
+        <View className="mt-4 flex-row items-center gap-2">
+          {[0, 1, 2].map((item) => <Animated.View key={item} style={pulseStyle} className={`h-1.5 w-1.5 rounded-full ${item === 1 ? "bg-[#82945E]" : "bg-[#B9BEB0]"}`} />)}
+        </View>
+        <Text className="mt-7 text-[8px] font-bold uppercase tracking-[1.5px] text-[#A0A397]">Só mais um instante</Text>
+      </View>
     </View>
   );
 }

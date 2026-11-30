@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using TreinoAPI.Data;
 using TreinoAPI.DTOs.Auth;
@@ -38,6 +39,9 @@ public sealed class AuthService
 
     public async Task<AuthSessionResult?> LoginAsync(LoginDTO dto)
     {
+        var stopwatch = Stopwatch.StartNew();
+        try
+        {
         var email = NormalizeEmail(dto.Email);
         var usuario = await _context.Usuarios
             .Include(u => u.Personal)
@@ -100,10 +104,19 @@ public sealed class AuthService
         var session = await CreateSessionAsync(usuario);
         await RegistrarTentativaLoginAsync(email, usuario, "SUCESSO");
         return session;
+        }
+        finally
+        {
+            stopwatch.Stop();
+            _logger.LogInformation("Autenticação LOGIN concluída em {ElapsedMs} ms.", stopwatch.ElapsedMilliseconds);
+        }
     }
 
     public async Task<AuthSessionResult> RegistrarAlunoPorConviteAsync(RegistrarAlunoDTO dto)
     {
+        var stopwatch = Stopwatch.StartNew();
+        try
+        {
         var email = NormalizeEmail(dto.Email);
         if (!string.Equals(dto.TermosVersao, TermosUsoService.Versao, StringComparison.Ordinal))
             throw DomainException.BadRequest("Leia e aceite os termos de uso atualizados para concluir o cadastro.");
@@ -190,10 +203,19 @@ public sealed class AuthService
             aluno.Id.ToString());
         await RegistrarTentativaLoginAsync(email, usuario, "CADASTRO");
         return session;
+        }
+        finally
+        {
+            stopwatch.Stop();
+            _logger.LogInformation("Autenticação REGISTER concluída em {ElapsedMs} ms.", stopwatch.ElapsedMilliseconds);
+        }
     }
 
     public async Task<AuthSessionResult?> RenovarAsync(string? refreshToken)
     {
+        var stopwatch = Stopwatch.StartNew();
+        try
+        {
         if (string.IsNullOrWhiteSpace(refreshToken))
             return null;
 
@@ -256,6 +278,12 @@ public sealed class AuthService
         await _context.SaveChangesAsync();
 
         return new AuthSessionResult(result, await MapearUsuarioAsync(stored.Usuario));
+        }
+        finally
+        {
+            stopwatch.Stop();
+            _logger.LogInformation("Renovação de sessão concluída em {ElapsedMs} ms.", stopwatch.ElapsedMilliseconds);
+        }
     }
 
     public async Task RevogarAsync(string? refreshToken)
@@ -274,13 +302,47 @@ public sealed class AuthService
 
     public async Task<UsuarioSessaoDTO?> ObterSessaoAsync(Guid usuarioId)
     {
-        var usuario = await _context.Usuarios
-            .Include(u => u.Personal)
-            .Include(u => u.Aluno)
-                .ThenInclude(a => a!.SolicitacaoCadastro)
-            .FirstOrDefaultAsync(u => u.Id == usuarioId && u.Ativo);
-
-        return usuario is null ? null : await MapearUsuarioAsync(usuario);
+        var stopwatch = Stopwatch.StartNew();
+        try
+        {
+        // A sessão é consultada em toda inicialização do site. Projetar os dados
+        // necessários em uma única consulta evita uma segunda ida ao banco para
+        // buscar a origem do convite ou a configuração do personal.
+        return await _context.Usuarios
+            .AsNoTracking()
+            .Where(usuario => usuario.Id == usuarioId && usuario.Ativo)
+            .Select(usuario => new UsuarioSessaoDTO
+            {
+                UsuarioId = usuario.Id,
+                Email = usuario.Email,
+                Tipo = usuario.Tipo.ToString(),
+                PersonalId = usuario.Personal != null ? usuario.Personal.Id : null,
+                AlunoId = usuario.Aluno != null ? usuario.Aluno.Id : null,
+                Nome = usuario.Personal != null
+                    ? usuario.Personal.Nome
+                    : usuario.Aluno != null ? usuario.Aluno.NomeCompleto : usuario.Email,
+                StatusCadastro = usuario.Aluno != null ? usuario.Aluno.StatusCadastro.ToString() : null,
+                FormularioEnviado = usuario.Aluno != null && usuario.Aluno.SolicitacaoCadastro != null,
+                ObservacaoAnalise = usuario.Aluno != null && usuario.Aluno.SolicitacaoCadastro != null
+                    ? usuario.Aluno.SolicitacaoCadastro.ObservacaoAnalise
+                    : null,
+                ConvidadoPorPersonalNome = usuario.Aluno != null && usuario.Aluno.ConvidadoPorPersonal != null
+                    ? usuario.Aluno.ConvidadoPorPersonal.Nome
+                    : null,
+                ConvidadoPorPersonalTelefone = usuario.Aluno != null && usuario.Aluno.ConvidadoPorPersonal != null &&
+                    usuario.Aluno.ConvidadoPorPersonal.Usuario != null
+                    ? usuario.Aluno.ConvidadoPorPersonal.Usuario.Telefone
+                    : null,
+                ControleAvancadoHabilitado = usuario.Personal != null && _context.ConfiguracoesAcompanhamento
+                    .Any(configuracao => configuracao.PersonalId == usuario.Personal.Id && configuracao.ControleAvancadoHabilitado)
+            })
+            .FirstOrDefaultAsync();
+        }
+        finally
+        {
+            stopwatch.Stop();
+            _logger.LogInformation("Validação de sessão concluída em {ElapsedMs} ms.", stopwatch.ElapsedMilliseconds);
+        }
     }
 
     private async Task<AuthSessionResult> CreateSessionAsync(Usuario usuario)

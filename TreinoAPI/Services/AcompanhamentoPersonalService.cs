@@ -25,7 +25,9 @@ public sealed class AcompanhamentoPersonalService
         var hoje = DateOnly.FromDateTime(agora);
         var inicioSemana = hoje.AddDays(-6);
         var alunosQuery = _db.Alunos.AsNoTracking()
-            .Where(a => a.Usuario.Ativo);
+            // A Central e a seção "Alunos" devem representar a mesma carteira:
+            // contas ativas cujo cadastro já foi aprovado.
+            .Where(a => a.Usuario.Ativo && a.StatusCadastro == StatusCadastroAluno.APROVADO);
 
         var alunos = await alunosQuery
             .Select(a => new
@@ -33,7 +35,9 @@ public sealed class AcompanhamentoPersonalService
                 a.Id,
                 a.NomeCompleto,
                 Email = a.Usuario.Email,
-                PossuiFichaTecnica = a.Anamneses.Any() || a.Avaliacoes.Any(),
+                PossuiFichaTecnica = a.Avaliacoes.Any(av => av.Ativo) ||
+                    a.Treinos.Any(t => t.Ativo) || a.Anamneses.Any() ||
+                    a.TestesCarga.Any() || a.Periodizacoes.Any(),
                 TreinosAtivos = a.Treinos.Count(t => t.Ativo)
             })
             .OrderBy(a => a.NomeCompleto)
@@ -82,7 +86,8 @@ public sealed class AcompanhamentoPersonalService
 
         var tarefasQuery = _db.TarefasPersonais.AsNoTracking()
             .Where(t => t.Status != "CONCLUIDA" && t.Status != "CANCELADA" &&
-                t.DataLimite.HasValue && t.DataLimite < agora);
+                t.DataLimite.HasValue && t.DataLimite < agora &&
+                (!t.AlunoId.HasValue || alunoIds.Contains(t.AlunoId.Value)));
         var tarefasAtrasadas = await tarefasQuery
             .OrderBy(t => t.DataLimite)
             .Take(100)

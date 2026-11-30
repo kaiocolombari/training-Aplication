@@ -499,7 +499,7 @@ export default function BibliotecaExercicios() {
                                                         <p className="text-[10px] font-bold text-[var(--text-primary)]">Etapa {index + 1} · {imagem.titulo}</p>
                                                         {imagem.descricaoEtapa ? <p className="text-[10px] leading-5 text-[var(--text-secondary)]">{imagem.descricaoEtapa}</p> : null}
                                                         <p className="text-[9px] text-[var(--text-muted)]">{imagem.origem} · {imagem.licenca}</p>
-                                                        {imagem.fonte ? <a href={imagem.fonte} target="_blank" rel="noreferrer" className="inline-block text-[9px] font-semibold text-[var(--accent-text)] underline">Ver fonte e licença</a> : null}
+                                                        {imagem.origem === "RepDB" ? <a href="https://repdb.co" target="_blank" rel="noreferrer" className="inline-block text-[9px] font-semibold text-[var(--accent-text)] underline">Exercise data by RepDB (repdb.co)</a> : imagem.fonte ? <a href={imagem.fonte} target="_blank" rel="noreferrer" className="inline-block text-[9px] font-semibold text-[var(--accent-text)] underline">Ver fonte e licença</a> : null}
                                                     </figcaption>
                                                 </figure>
                                             ))}

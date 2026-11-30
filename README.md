@@ -9,6 +9,12 @@ Plataforma web para personal trainers criarem e acompanharem fichas de alunos. E
 - **Banco:** PostgreSQL.
 - **Autenticação:** cookies HttpOnly com JWT de acesso e refresh token rotativo, proteção CSRF e autorização por papel/propriedade.
 
+## Créditos de mídia de exercícios
+
+- Ilustrações RepDB: [Exercise data by RepDB (repdb.co)](https://repdb.co). Uso gratuito dentro do aplicativo, inclusive comercial, com atribuição visível. A licença não permite redistribuir o dataset como um dataset/API; o JSON oficial é consultado sob demanda na primeira importação e não é armazenado neste repositório.
+- Imagens em sequência: [Free Exercise DB](https://github.com/yuhonas/free-exercise-db), licença declarada Unlicense; origem e licença são exibidas na biblioteca.
+- Vídeos: [Workout Free Videos](https://github.com/namnq/workout-free-videos), versão v2.0.0, CC0-1.0.
+
 ## O que está disponível
 
 - Login seguro para ADMIN e PERSONAL, com permissões separadas.

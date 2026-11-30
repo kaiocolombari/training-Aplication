@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Diagnostics;
 using System.Net;
 using System.Text;
 using System.Threading.RateLimiting;
@@ -373,6 +374,9 @@ builder.Services
             },
             OnTokenValidated = async context =>
             {
+                var stopwatch = Stopwatch.StartNew();
+                try
+                {
                 var usuarioIdClaim = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
                 if (!Guid.TryParse(usuarioIdClaim, out var usuarioId))
                 {
@@ -385,6 +389,21 @@ builder.Services
                     .AnyAsync(usuario => usuario.Id == usuarioId && usuario.Ativo);
                 if (!contaAtiva)
                     context.Fail("Esta conta foi desativada.");
+                }
+                finally
+                {
+                    stopwatch.Stop();
+                    if (stopwatch.ElapsedMilliseconds >= 250)
+                    {
+                        var logger = context.HttpContext.RequestServices
+                            .GetRequiredService<ILoggerFactory>()
+                            .CreateLogger("Authentication");
+                        logger.LogWarning(
+                            "A verificação de conta ativa do JWT levou {ElapsedMs} ms em {Path}.",
+                            stopwatch.ElapsedMilliseconds,
+                            context.HttpContext.Request.Path);
+                    }
+                }
             }
         };
     });

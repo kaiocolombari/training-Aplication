@@ -8,7 +8,13 @@ import { API_BASE_URL } from "./api";
 
 export function createChatConnection(): HubConnection {
     return new HubConnectionBuilder()
-        .withUrl(`${API_BASE_URL}/hubs/chat`, { withCredentials: true, transport: HttpTransportType.WebSockets })
+        .withUrl(`${API_BASE_URL}/hubs/chat`, {
+            withCredentials: true,
+            transport: HttpTransportType.WebSockets,
+            // Evita o POST /negotiate, que não carrega o token CSRF usado nas chamadas HTTP.
+            // A API valida a origem permitida no handshake WebSocket e exige autenticação no Hub.
+            skipNegotiation: true,
+        })
         .withAutomaticReconnect([0, 2000, 5000, 10000, 20000])
         .configureLogging(LogLevel.Warning)
         .build();

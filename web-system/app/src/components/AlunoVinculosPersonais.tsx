@@ -5,6 +5,7 @@ import {
     cadastroService,
     type PersonalResumoApi,
 } from "../service/cadastroService";
+import { LoadingState } from "./LoadingState";
 
 export default function AlunoVinculosPersonais({
     alunoId,
@@ -80,7 +81,7 @@ export default function AlunoVinculosPersonais({
             </div>
 
             {vinculosQuery.isLoading ? (
-                <p className="mt-4 text-[10px] text-[var(--text-muted)]">Carregando vínculos...</p>
+                <LoadingState label="Carregando vínculos..." className="mt-4 justify-start text-[10px]" />
             ) : vinculosQuery.isError ? (
                 <p role="alert" className="mt-4 text-[10px] text-[var(--danger)]">Não foi possível carregar os vínculos deste aluno.</p>
             ) : (

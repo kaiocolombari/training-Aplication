@@ -1,4 +1,5 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import {
     BsActivity,
     BsCalendar3,
@@ -62,7 +63,34 @@ export default function AlunoMonitoramentoPicker({
     const [busca, setBusca] = useState("");
     const [filtro, setFiltro] = useState<FiltroAluno>("todos");
     const [aberto, setAberto] = useState(false);
+    const botaoRef = useRef<HTMLButtonElement>(null);
+    const [posicao, setPosicao] = useState<{ top: number; right: number } | null>(null);
     const selecionado = alunos.find(aluno => aluno.id === selectedId);
+
+    useEffect(() => {
+        if (!compact || !aberto) return;
+        const atualizarPosicao = () => {
+            const rect = botaoRef.current?.getBoundingClientRect();
+            if (!rect) return;
+            const alturaEstimada = Math.min(560, window.innerHeight - 24);
+            setPosicao({
+                top: Math.max(12, Math.min(rect.bottom + 8, window.innerHeight - alturaEstimada - 12)),
+                right: Math.max(12, window.innerWidth - rect.right),
+            });
+        };
+        atualizarPosicao();
+        window.addEventListener("resize", atualizarPosicao);
+        window.addEventListener("scroll", atualizarPosicao, true);
+        const fecharComEscape = (event: KeyboardEvent) => {
+            if (event.key === "Escape") setAberto(false);
+        };
+        window.addEventListener("keydown", fecharComEscape);
+        return () => {
+            window.removeEventListener("resize", atualizarPosicao);
+            window.removeEventListener("scroll", atualizarPosicao, true);
+            window.removeEventListener("keydown", fecharComEscape);
+        };
+    }, [compact, aberto]);
 
     const filtrados = useMemo(() => {
         const termo = busca.trim().toLocaleLowerCase("pt-BR");
@@ -190,6 +218,7 @@ export default function AlunoMonitoramentoPicker({
         return (
             <div className="relative">
                 <button
+                    ref={botaoRef}
                     type="button"
                     onClick={() => setAberto(value => !value)}
                     disabled={loading || alunos.length === 0}
@@ -199,18 +228,23 @@ export default function AlunoMonitoramentoPicker({
                     <span className="max-w-[150px] truncate">{selecionado?.nomeCompleto ?? "Trocar aluno"}</span>
                     {loading ? <span className="ui-spinner" aria-hidden="true" /> : <BsChevronDown className="text-[var(--text-muted)]" />}
                 </button>
-                {aberto && (
+                {aberto && typeof document !== "undefined" && createPortal(
                     <>
-                        <button type="button" aria-label="Fechar seletor de alunos" onClick={() => setAberto(false)} className="fixed inset-0 z-40 cursor-default" />
-                        <div className="absolute right-0 z-50 mt-2 w-[min(390px,calc(100vw-2rem))] space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-2xl">
+                        <button type="button" aria-label="Fechar seletor de alunos" onClick={() => setAberto(false)} className="fixed inset-0 z-[90] cursor-default bg-black/10" />
+                        <div
+                            role="dialog"
+                            aria-label="Trocar aluno em acompanhamento"
+                            className="fixed z-[91] flex w-[min(390px,calc(100vw-1.5rem))] flex-col gap-3 overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 shadow-2xl ui-modal-backdrop"
+                            style={{ top: posicao?.top ?? 12, right: posicao?.right ?? 12, maxHeight: `calc(100dvh - ${(posicao?.top ?? 12) + 12}px)` }}
+                        >
                             <div>
                                 <p className="text-[10px] font-bold text-[var(--text-primary)]">Trocar aluno</p>
                                 <p className="mt-0.5 text-[9px] text-[var(--text-muted)]">Pesquise e acompanhe as pendências antes de abrir.</p>
                             </div>
-                            {lista}
+                            <div className="min-h-0 space-y-3 overflow-y-auto pr-1">{lista}</div>
                         </div>
                     </>
-                )}
+                , botaoRef.current?.closest<HTMLElement>(".painel-theme") ?? document.body)}
             </div>
         );
     }

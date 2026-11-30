@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { BsShieldExclamation, BsChatSquareText, BsCheckCircle, BsClockHistory } from "react-icons/bs";
 import { denunciasConversaService, type DenunciaConversa as Denuncia } from "../service/denunciasConversaService";
+import { LoadingState } from "../components/LoadingState";
 
 function formatarData(value: string) {
     return new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" }).format(new Date(value));
@@ -28,7 +29,7 @@ export default function DenunciasConversa() {
                 <div><p className="text-[10px] font-bold uppercase tracking-[.18em] text-[var(--accent-text)]">Segurança e conduta</p><h1 className="mt-2 text-2xl font-semibold tracking-[-.04em] text-[var(--text-primary)]">Denúncias de conversas</h1><p className="mt-1 max-w-2xl text-xs leading-5 text-[var(--text-secondary)]">Área administrativa restrita. O histórico enviado pelo denunciante é preservado para análise e não fica disponível na caixa de mensagens comum.</p></div>
                 <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-3"><span className="block text-[9px] font-bold uppercase tracking-wider text-[var(--text-muted)]">Pendentes</span><strong className="mt-1 block text-2xl text-[var(--text-primary)]">{reports.filter(item => item.status === "PENDENTE" || item.status === "EM_ANALISE").length}</strong></div>
             </header>
-            {query.isLoading ? <div className="rounded-2xl border border-[var(--border)] p-6 text-xs text-[var(--text-muted)]">Carregando denúncias...</div> : null}
+            {query.isLoading ? <div className="rounded-2xl border border-[var(--border)] p-6"><LoadingState label="Carregando denúncias..." className="text-xs" /></div> : null}
             {query.isError ? <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-xs text-red-700">Não foi possível carregar a fila. Verifique seu acesso administrativo e tente novamente.</div> : null}
             {!query.isLoading && !query.isError && reports.length === 0 ? <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-10 text-center"><BsCheckCircle className="mx-auto text-2xl text-emerald-600"/><p className="mt-3 text-sm font-semibold text-[var(--text-primary)]">Nenhuma denúncia recebida</p><p className="mt-1 text-xs text-[var(--text-muted)]">Novas denúncias aparecerão aqui para análise.</p></div> : null}
             {current ? (

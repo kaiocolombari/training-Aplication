@@ -1,7 +1,7 @@
 import { Navigate, Outlet, useLocation } from "react-router";
 import { useAuth } from "../context/authContext";
 import { ApiError } from "../service/api";
-import { Skeleton } from "./Skeleton";
+import { LoadingScreen } from "./LoadingScreen";
 
 function destinoDoUsuario(user: NonNullable<ReturnType<typeof useAuth>["user"]>) {
     if (user.tipo === "ALUNO") {
@@ -22,22 +22,7 @@ export default function PublicOnlyLayout() {
     const location = useLocation();
 
     if (isLoading) {
-        return (
-            <main className="grid min-h-screen place-items-center bg-[#f7f7f7] px-6">
-                <section
-                    aria-live="polite"
-                    aria-busy="true"
-                    className="w-full max-w-sm rounded-2xl border border-zinc-200 bg-white p-6 shadow-xl shadow-zinc-900/5"
-                >
-                    <Skeleton className="h-10 w-10 rounded-xl" />
-                    <Skeleton className="mt-6 h-3 w-36" />
-                    <Skeleton className="mt-3 h-3 w-full" />
-                    <p className="mt-5 text-[11px] font-medium text-zinc-500">
-                        Conferindo se você já está conectado...
-                    </p>
-                </section>
-            </main>
-        );
+        return <LoadingScreen title="Conferindo seu acesso" description="Estamos verificando se já existe uma sessão ativa antes de abrir a página." eyebrow="ACESSO AO SISTEMA" />;
     }
 
     if (user) return <Navigate to={destinoDoUsuario(user)} replace />;

@@ -20,7 +20,9 @@ public sealed class AuditoriaMiddleware
         if (!MetodosAuditaveis.Contains(context.Request.Method) ||
             !context.Request.Path.StartsWithSegments("/api") ||
             context.Request.Path.StartsWithSegments("/api/auditoria") ||
-            context.Request.Path.StartsWithSegments("/api/auth/register/invite"))
+            context.Request.Path.StartsWithSegments("/api/auth/register/invite") ||
+            context.Request.Path.StartsWithSegments("/api/auth/login") ||
+            context.Request.Path.StartsWithSegments("/api/auth/mobile/login"))
             return;
 
         var exclusaoComAuditoriaDetalhada =
