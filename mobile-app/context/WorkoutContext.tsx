@@ -2,6 +2,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { useAuth } from "@/context/AuthContext";
+import { useConnectivity } from "@/context/ConnectivityContext";
 import { WORKOUTS, type ExerciseImage, type ExerciseVariationPlan, type WorkoutPlan } from "@/data/workouts";
 import { submitWorkoutSession } from "@/services/executionService";
 
@@ -155,6 +156,8 @@ type WorkoutContextValue = {
   saveAndPause: () => Promise<void>;
   finishWorkout: (cardioElapsedSeconds?: number) => Promise<boolean>;
   syncPendingSubmissions: () => Promise<number>;
+  pendingSubmissionCount: number;
+  isSyncingPendingSubmissions: boolean;
 };
 
 function getSessionDurationSeconds(startedAt: string, finishedAt: string) {
@@ -290,7 +293,7 @@ export async function flushPendingWorkoutSubmissions(
   const pending = await getPendingWorkoutSubmissions(studentId);
   let sentCount = 0;
 
-  for (const payload of pending) {
+  for (const payload of [...pending].reverse()) {
     if (!isCurrentUser()) break;
     await sendBatch(payload);
     await removePendingWorkoutSubmission(studentId, payload.sessionId);
@@ -318,6 +321,7 @@ const WorkoutContext = createContext<WorkoutContextValue | null>(null);
 
 export function WorkoutProvider({ children }: { children: React.ReactNode }) {
   const { user, isLoading: authLoading } = useAuth();
+  const { isOnline } = useConnectivity();
   const studentId = user?.tipo === "ALUNO" && user.statusCadastro === "APROVADO" ? user.alunoId : null;
   const studentIdRef = useRef<string | null>(studentId);
   const [activeSession, setActiveSession] = useState<ActiveSession | null>(null);
@@ -326,6 +330,8 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
   const [historyOwnerId, setHistoryOwnerId] = useState<string | null>(null);
   const latestWorkoutPlansRef = useRef<WorkoutPlan[] | null>(null);
   const [hydrated, setHydrated] = useState(false);
+  const [pendingSubmissionCount, setPendingSubmissionCount] = useState(0);
+  const [isSyncingPendingSubmissions, setIsSyncingPendingSubmissions] = useState(false);
   const activeSessionForUser = activeSessionOwnerId === studentId ? activeSession : null;
 
   useLayoutEffect(() => {
@@ -340,6 +346,7 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
     setActiveSessionOwnerId(null);
     setCompletedHistory([]);
     setHistoryOwnerId(null);
+    setPendingSubmissionCount(0);
     latestWorkoutPlansRef.current = null;
 
     if (!studentId) {
@@ -350,8 +357,9 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
     Promise.all([
       AsyncStorage.getItem(storageKeyFor(STORAGE_KEY, studentId)),
       AsyncStorage.getItem(storageKeyFor(HISTORY_KEY, studentId)),
+      getPendingWorkoutSubmissions(studentId),
     ])
-      .then(([value, historyValue]) => {
+      .then(([value, historyValue, pendingSubmissions]) => {
         if (mounted && value) {
           const saved = JSON.parse(value) as Partial<ActiveSession>;
           const restoredRestDurationSeconds = saved.restDurationSeconds && saved.restDurationSeconds > 0
@@ -401,6 +409,7 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
           const history = normalizeCompletedHistory(historyValue ? JSON.parse(historyValue) as unknown : []);
           setCompletedHistory(history);
           setHistoryOwnerId(studentId);
+          setPendingSubmissionCount(pendingSubmissions.length);
           if (historyValue && JSON.stringify(history) !== historyValue) {
             void AsyncStorage.setItem(storageKeyFor(HISTORY_KEY, studentId), JSON.stringify(history)).catch(() => undefined);
           }
@@ -744,15 +753,19 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
         [historyKey, JSON.stringify(nextHistory)],
         [pendingKey, JSON.stringify(nextSubmissions)],
       ]);
+      setPendingSubmissionCount(nextSubmissions.length);
       if (studentIdRef.current === studentId) {
         setCompletedHistory(nextHistory);
         setHistoryOwnerId(studentId);
       }
       try {
         await syncPendingWorkoutSubmissions(studentId, () => studentIdRef.current === studentId);
-        synced = !(await getPendingWorkoutSubmissions(studentId)).some((item) => item.sessionId === payload.sessionId);
+        const remaining = await getPendingWorkoutSubmissions(studentId);
+        setPendingSubmissionCount(remaining.length);
+        synced = !remaining.some((item) => item.sessionId === payload.sessionId);
       } catch {
         synced = false;
+        setPendingSubmissionCount((await getPendingWorkoutSubmissions(studentId)).length);
       }
     }
     if (studentId) await AsyncStorage.removeItem(storageKeyFor(STORAGE_KEY, studentId));
@@ -763,10 +776,29 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
     return synced;
   }, [activeSessionForUser, studentId]);
 
-  const syncPendingSubmissions = useCallback(() => {
-    if (!studentId) return Promise.resolve(0);
-    return syncPendingWorkoutSubmissions(studentId, () => studentIdRef.current === studentId);
+  const syncPendingSubmissions = useCallback(async () => {
+    if (!studentId) return 0;
+    setIsSyncingPendingSubmissions(true);
+    try {
+      const sent = await syncPendingWorkoutSubmissions(studentId, () => studentIdRef.current === studentId);
+      setPendingSubmissionCount((await getPendingWorkoutSubmissions(studentId)).length);
+      return sent;
+    } catch (error) {
+      setPendingSubmissionCount((await getPendingWorkoutSubmissions(studentId)).length);
+      throw error;
+    } finally {
+      setIsSyncingPendingSubmissions(false);
+    }
   }, [studentId]);
+
+  useEffect(() => {
+    if (!hydrated || !studentId || !isOnline || pendingSubmissionCount === 0) return;
+    void syncPendingSubmissions().catch(() => undefined);
+    const retry = setInterval(() => {
+      void syncPendingSubmissions().catch(() => undefined);
+    }, 30_000);
+    return () => clearInterval(retry);
+  }, [hydrated, studentId, isOnline, pendingSubmissionCount, syncPendingSubmissions]);
 
   const value = useMemo(() => ({
     activeSession: activeSessionForUser,
@@ -790,7 +822,9 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
     saveAndPause,
     finishWorkout,
     syncPendingSubmissions,
-  }), [activeSessionForUser, completedHistory, historyOwnerId, studentId, hydrated, completedSets, totalSets, isComplete, beginWorkout, syncSessionVideos, updateCurrentSet, updateExerciseFeedback, selectExerciseVariation, beginRest, pauseRestStopwatch, resumeRestStopwatch, restartRestStopwatch, saveCurrentSetAndAdvance, prepareWorkoutSummary, updateCardioTimer, saveAndPause, finishWorkout, syncPendingSubmissions]);
+    pendingSubmissionCount,
+    isSyncingPendingSubmissions,
+  }), [activeSessionForUser, completedHistory, historyOwnerId, studentId, hydrated, completedSets, totalSets, isComplete, beginWorkout, syncSessionVideos, updateCurrentSet, updateExerciseFeedback, selectExerciseVariation, beginRest, pauseRestStopwatch, resumeRestStopwatch, restartRestStopwatch, saveCurrentSetAndAdvance, prepareWorkoutSummary, updateCardioTimer, saveAndPause, finishWorkout, syncPendingSubmissions, pendingSubmissionCount, isSyncingPendingSubmissions]);
 
   return <WorkoutContext.Provider value={value}>{children}</WorkoutContext.Provider>;
 }

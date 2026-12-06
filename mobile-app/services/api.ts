@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Platform } from "react-native";
 import * as SecureStore from "expo-secure-store";
+import { reportApiReachable, reportApiUnavailable } from "./networkStatus";
 
 export interface AuthTokens {
   accessToken: string;
@@ -23,7 +24,7 @@ const API_URL = (process.env.EXPO_PUBLIC_API_URL ?? "").replace(/\/+$/, "");
 
 let tokens: AuthTokens | null = null;
 let persistSession = false;
-let refreshInFlight: Promise<boolean> | null = null;
+let refreshInFlight: Promise<boolean | "offline"> | null = null;
 
 export function getCurrentAuthTokens() {
   return tokens;
@@ -101,7 +102,8 @@ export async function getFreshAccessToken() {
     expiresAt = 0;
   }
   if (expiresAt > Date.now() / 1000 + 90) return tokens.accessToken;
-  return await refreshSession() ? tokens?.accessToken ?? "" : "";
+  const refreshed = await refreshSession();
+  return refreshed === true ? tokens?.accessToken ?? "" : "";
 }
 
 type ApiErrorBody = {
@@ -140,7 +142,7 @@ async function parseError(response: Response) {
   return new ApiError(message, response.status);
 }
 
-async function refreshSession() {
+async function refreshSession(): Promise<boolean | "offline"> {
   if (!tokens?.refreshToken) return false;
   if (!refreshInFlight) {
     refreshInFlight = (async () => {
@@ -150,14 +152,24 @@ async function refreshSession() {
           headers: { Accept: "application/json", "Content-Type": "application/json" },
           body: JSON.stringify({ refreshToken: tokens?.refreshToken }),
         });
-        if (!response.ok) return false;
+        if (!response.ok) {
+          if (response.status >= 500) {
+            reportApiUnavailable();
+            return "offline";
+          }
+          reportApiReachable();
+          return false;
+        }
+        reportApiReachable();
         const result = await response.json() as AuthTokens & { usuario: unknown };
         const { usuario: _usuario, ...nextTokens } = result;
         tokens = nextTokens;
         if (persistSession) await writeStoredValue(JSON.stringify(nextTokens));
         return true;
-      } catch {
-        return false;
+      } catch (cause) {
+        if (cause instanceof ApiError) return false;
+        reportApiUnavailable();
+        return "offline";
       } finally {
         refreshInFlight = null;
       }
@@ -194,6 +206,7 @@ export async function apiRequest<T>(
       signal: controller.signal,
     });
   } catch (error) {
+    reportApiUnavailable();
     console.warn("[API] network failure", {
       endpoint,
       elapsedMs: Date.now() - startedAt,
@@ -201,6 +214,9 @@ export async function apiRequest<T>(
       errorType: error instanceof Error ? error.name : typeof error,
       message: error instanceof Error ? error.message : "Unknown error",
     });
+    if (method === "GET") {
+      throw new ApiError("Você está no modo offline. Esta informação ainda não está salva no aparelho. Conecte-se para carregá-la.");
+    }
     if (controller.signal.aborted) {
       throw new ApiError("A API não respondeu dentro do tempo esperado. Verifique se o servidor está ativo e se o endereço configurado no .env está correto.");
     }
@@ -210,9 +226,15 @@ export async function apiRequest<T>(
     clearTimeout(timeout);
   }
 
+  reportApiReachable();
+
   const isAuthRoute = endpoint.startsWith("/api/auth/mobile/");
-  if (response.status === 401 && !retried && !isAuthRoute && await refreshSession()) {
-    return apiRequest<T>(endpoint, options, true, timeoutMs);
+  if (response.status === 401 && !retried && !isAuthRoute) {
+    const refreshed = await refreshSession();
+    if (refreshed === true) return apiRequest<T>(endpoint, options, true, timeoutMs);
+    if (refreshed === "offline") {
+      throw new ApiError("Você está no modo offline. Sua sessão salva foi mantida; os dados serão atualizados quando a conexão voltar.");
+    }
   }
   if (response.status === 401 && !isAuthRoute) {
     await clearAuthTokens();

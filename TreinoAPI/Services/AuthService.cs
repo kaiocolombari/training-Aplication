@@ -118,6 +118,10 @@ public sealed class AuthService
         try
         {
         var email = NormalizeEmail(dto.Email);
+        var telefone = dto.Telefone?.Trim() ?? string.Empty;
+        var telefoneDigitos = new string(telefone.Where(char.IsDigit).ToArray());
+        if (telefoneDigitos.Length is < 10 or > 13)
+            throw DomainException.BadRequest("Informe um telefone válido com DDD e, se necessário, código do país.");
         if (!string.Equals(dto.TermosVersao, TermosUsoService.Versao, StringComparison.Ordinal))
             throw DomainException.BadRequest("Leia e aceite os termos de uso atualizados para concluir o cadastro.");
         if (await _context.Usuarios.AnyAsync(u => u.Email == email))
@@ -140,7 +144,7 @@ public sealed class AuthService
         var usuario = new Usuario
         {
             Email = email,
-            Telefone = dto.Telefone?.Trim(),
+            Telefone = telefone,
             SenhaHashed = _passwords.Hash(dto.Senha),
             Tipo = TipoUsuario.ALUNO,
             CriadoEm = DateTime.UtcNow

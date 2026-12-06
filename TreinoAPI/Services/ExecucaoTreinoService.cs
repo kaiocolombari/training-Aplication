@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using TreinoAPI.Data;
 using TreinoAPI.DTOs.Execucao;
 using TreinoAPI.Model;
@@ -30,11 +31,12 @@ public sealed class ExecucaoTreinoService
             throw DomainException.BadRequest("O início da sessão não pode ser posterior ao término.");
         if (!string.IsNullOrWhiteSpace(dto.TipoTreino) && dto.TipoTreino is not ("strength" or "cardio"))
             throw DomainException.BadRequest("O tipo de treino informado é inválido.");
+        var sessionId = string.IsNullOrWhiteSpace(dto.SessionId) ? null : dto.SessionId.Trim();
         var sessionQuery = _db.ExecucoesTreino
             .Include(e => e.Exercicios)
                 .ThenInclude(e => e.Series);
-        var session = !string.IsNullOrWhiteSpace(dto.SessionId)
-            ? await sessionQuery.FirstOrDefaultAsync(e => e.SessionId == dto.SessionId)
+        var session = sessionId is not null
+            ? await sessionQuery.FirstOrDefaultAsync(e => e.SessionId == sessionId)
             : await sessionQuery.FirstOrDefaultAsync(e => e.TreinoId == treinoId && e.Data == data && e.SessionId == null);
 
         if (session is not null && session.TreinoId != treinoId)
@@ -45,7 +47,7 @@ public sealed class ExecucaoTreinoService
             session = new ExecucaoTreino
             {
                 TreinoId = treinoId,
-                SessionId = string.IsNullOrWhiteSpace(dto.SessionId) ? null : dto.SessionId.Trim(),
+                SessionId = sessionId,
                 Data = data,
                 CriadoEm = DateTime.UtcNow,
                 AtualizadoEm = DateTime.UtcNow
@@ -55,7 +57,7 @@ public sealed class ExecucaoTreinoService
         else
         {
             session.AtualizadoEm = DateTime.UtcNow;
-            session.SessionId ??= string.IsNullOrWhiteSpace(dto.SessionId) ? null : dto.SessionId.Trim();
+            session.SessionId ??= sessionId;
         }
 
         session.Inicio = dto.Inicio.HasValue
@@ -121,7 +123,24 @@ public sealed class ExecucaoTreinoService
             CalcularResultado(exercise);
         }
 
-        await _db.SaveChangesAsync();
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateException exception) when (
+            sessionId is not null &&
+            exception.InnerException is PostgresException postgres &&
+            postgres.SqlState == PostgresErrorCodes.UniqueViolation &&
+            postgres.ConstraintName == "IX_ExecucoesTreino_SessionId")
+        {
+            // Two devices may submit the same SessionId at nearly the same time.
+            // The unique index chooses one writer; the loser reloads and applies the
+            // same idempotent replacement instead of surfacing a duplicate-key error.
+            _db.ChangeTracker.Clear();
+            if (!await _db.ExecucoesTreino.AsNoTracking().AnyAsync(e => e.SessionId == sessionId))
+                throw;
+            return await SalvarAtualAsync(treinoId, dto);
+        }
         return Mapear(session);
     }
 

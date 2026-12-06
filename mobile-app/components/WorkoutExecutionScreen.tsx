@@ -48,6 +48,7 @@ import { Tag } from "@/components/ui";
 import { SkeletonBlock, SkeletonPulse } from "@/components/Skeletons";
 import { ExerciseVideoPlayer } from "@/components/ExerciseVideoPlayer";
 import { ExerciseImageSlideshow } from "@/components/ExerciseImageSlideshow";
+import { NetworkStatusBanner } from "@/components/NetworkStatusBanner";
 import { useWorkout } from "@/context/WorkoutContext";
 import { useStudentData } from "@/context/StudentDataContext";
 import {
@@ -318,28 +319,27 @@ export default function WorkoutExecutionScreen() {
   const [reportingVideo, setReportingVideo] = useState(false);
   const [reportedVideoIds, setReportedVideoIds] = useState<string[]>([]);
   const [wellnessVisible, setWellnessVisible] = useState(false);
-  const [safetyStop, setSafetyStop] = useState(false);
   const wellnessNextAtRef = useRef(0);
   const activePainStatus = activeSession?.exercises[activeSession.currentExerciseIndex]?.painStatus;
+  const activeSessionStartedAt = activeSession?.startedAt;
+  const activeSessionPhase = activeSession?.phase;
+  const safetyStop = activePainStatus === "pain";
   useEffect(() => {
     sessionRef.current = activeSession;
   }, [activeSession]);
 
   useEffect(() => {
-    wellnessNextAtRef.current = activeSession ? Date.parse(activeSession.startedAt) + 15 * 60 * 1000 : 0;
-    setSafetyStop(false);
+    wellnessNextAtRef.current = activeSession?.startedAt ? Date.parse(activeSession.startedAt) + 15 * 60 * 1000 : 0;
   }, [activeSession?.startedAt]);
 
   useEffect(() => {
-    setSafetyStop(activePainStatus === "pain");
-  }, [activeSession?.startedAt, activeSession?.currentExerciseIndex, activePainStatus]);
-
-  useEffect(() => {
-    if (!activeSession || activeSession.phase === "completed") {
+    const startedAt = activeSessionStartedAt;
+    const phase = activeSessionPhase;
+    if (!startedAt || phase === "completed") {
       wellnessNextAtRef.current = 0;
       return;
     }
-    if (wellnessNextAtRef.current === 0) wellnessNextAtRef.current = Date.parse(activeSession.startedAt) + 15 * 60 * 1000;
+    if (wellnessNextAtRef.current === 0) wellnessNextAtRef.current = Date.parse(startedAt) + 15 * 60 * 1000;
     const interval = setInterval(() => {
       if (Date.now() >= wellnessNextAtRef.current && !wellnessVisible) {
         wellnessNextAtRef.current = Date.now() + 15 * 60 * 1000;
@@ -347,7 +347,7 @@ export default function WorkoutExecutionScreen() {
       }
     }, 30_000);
     return () => clearInterval(interval);
-  }, [activeSession?.startedAt, activeSession?.phase, wellnessVisible]);
+  }, [activeSessionStartedAt, activeSessionPhase, wellnessVisible]);
 
   useEffect(() => {
     Animated.spring(tabTransition, {
@@ -572,7 +572,6 @@ export default function WorkoutExecutionScreen() {
     }
     setWellnessVisible(false);
     if (status === "pain") {
-      setSafetyStop(true);
       Alert.alert("Priorize sua segurança", "Interrompa a série. Se a dor for intensa, súbita ou vier acompanhada de tontura, falta de ar ou formigamento, procure atendimento adequado. Antes de retomar, converse com um profissional da academia ou com a equipe pelo aplicativo.");
     } else if (status === "discomfort") {
       Alert.alert("Vamos acompanhar", "Não force o movimento. Reduza ou interrompa a atividade se o desconforto persistir e converse com um profissional antes de continuar.");
@@ -820,6 +819,7 @@ export default function WorkoutExecutionScreen() {
       <SafeAreaView onTouchStart={registerInteraction} edges={["top", "bottom"]} className="flex-1 bg-[#F3F1EB]">
         <StatusBar style="dark" />
         {screenHeader}
+        <NetworkStatusBanner />
         <ScrollView showsVerticalScrollIndicator={false} contentContainerClassName="px-5 pb-8 pt-5">
           <View className="overflow-hidden rounded-[28px] bg-ink p-5">
             <View className="absolute -right-8 -top-10 h-36 w-36 rounded-full border-[24px] border-white/[0.04]" />
@@ -946,6 +946,7 @@ export default function WorkoutExecutionScreen() {
       <SafeAreaView onTouchStart={registerInteraction} edges={["top", "bottom"]} className="flex-1 bg-[#F3F1EB]">
         <StatusBar style="dark" />
         {screenHeader}
+        <NetworkStatusBanner />
         <ScrollView showsVerticalScrollIndicator={false} contentContainerClassName="px-5 pb-6 pt-5">
           <View className="flex-row items-center gap-2">
             <Tag tone="lime">CARDIO</Tag>
@@ -1054,6 +1055,7 @@ export default function WorkoutExecutionScreen() {
       <SafeAreaView onTouchStart={registerInteraction} edges={["top", "bottom"]} className="flex-1 bg-[#F3F1EB]">
         <StatusBar style="dark" />
         {screenHeader}
+        <NetworkStatusBanner />
         {!isResting ? (
           <View className="bg-white px-5 py-3">
             <View className="mb-2 flex-row items-center justify-between">
@@ -1343,7 +1345,7 @@ export default function WorkoutExecutionScreen() {
             <Text className="mt-1 text-[9px] leading-4 text-[#80544E]">Converse com a equipe ou com um profissional da academia antes de retomar. Se os sintomas forem intensos ou preocupantes, procure atendimento adequado.</Text>
             <Pressable onPress={() => Alert.alert("Confirmar retorno", "Você já conversou com um personal ou profissional da academia e recebeu orientação para retomar?", [
               { text: "Ainda não", style: "cancel" },
-              { text: "Sim, fui orientado", onPress: () => { updateExerciseFeedback({ painStatus: "none" }); setSafetyStop(false); } },
+              { text: "Sim, fui orientado", onPress: () => updateExerciseFeedback({ painStatus: "none" }) },
             ])} className="mt-2 self-start rounded-lg bg-[#914C43] px-3 py-2"><Text className="text-[9px] font-extrabold text-white">Já recebi orientação · retomar</Text></Pressable>
           </View>
         ) : null}

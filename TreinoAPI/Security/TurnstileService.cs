@@ -65,9 +65,11 @@ public sealed class TurnstileService
             throw DomainException.BadRequest("Não foi possível validar a verificação de segurança. Tente novamente.");
 
         var result = await response.Content.ReadFromJsonAsync<TurnstileResponse>(cancellationToken: cancellationToken);
-        var hostnameValido = string.IsNullOrWhiteSpace(_options.ExpectedHostname) ||
+        var developmentTestKey = _environment.IsDevelopment() &&
+            string.Equals(_options.SecretKey, "1x0000000000000000000000000000000AA", StringComparison.Ordinal);
+        var hostnameValido = developmentTestKey || string.IsNullOrWhiteSpace(_options.ExpectedHostname) ||
             string.Equals(result?.Hostname, _options.ExpectedHostname, StringComparison.OrdinalIgnoreCase);
-        var actionValida = string.Equals(result?.Action, action, StringComparison.Ordinal);
+        var actionValida = developmentTestKey || string.Equals(result?.Action, action, StringComparison.Ordinal);
         if (result?.Success != true || !hostnameValido || !actionValida)
             throw DomainException.BadRequest("A verificação de segurança expirou ou não foi aprovada. Tente novamente.");
         }

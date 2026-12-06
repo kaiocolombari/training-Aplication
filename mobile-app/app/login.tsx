@@ -29,14 +29,32 @@ export default function LoginScreen() {
   const [privacy, setPrivacy] = useState<TermsResponse | null>(null);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [termsVisible, setTermsVisible] = useState(false);
+  const [termsLoading, setTermsLoading] = useState(true);
+  const [termsError, setTermsError] = useState("");
+  const [termsAttempt, setTermsAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
     void Promise.all([apiGet<TermsResponse>("/api/termos/ALUNO"), apiGet<TermsResponse>("/api/termos/privacidade")])
       .then(([value, privacyValue]) => { if (active) { setTerms(value); setPrivacy(privacyValue); } })
-      .catch(() => { if (active) setError("Não foi possível carregar os termos de uso. Verifique sua conexão e tente novamente."); });
+      .catch((cause: unknown) => {
+        const status = cause instanceof ApiError ? cause.status : 0;
+        const message = status === 0 && cause instanceof ApiError && /modo offline/i.test(cause.message)
+          ? "Você está no modo offline. Os termos ainda não foram baixados neste aparelho; conecte-se à API para carregá-los e entrar."
+          : status === 0
+          ? "Não foi possível conectar à API. Confira se ela está iniciada e se o celular está conectado à mesma rede ou VPN do computador."
+          : status === 404
+            ? "A API não encontrou a rota dos termos. Reinicie a API e tente novamente."
+            : `A API retornou HTTP ${status} ao carregar os termos. Confira os logs da API e tente novamente.`;
+        console.warn("[TERMS] failed to load public documents", {
+          status,
+          message: cause instanceof Error ? cause.message : "Unknown error",
+        });
+        if (active) setTermsError(message);
+      })
+      .finally(() => { if (active) setTermsLoading(false); });
     return () => { active = false; };
-  }, []);
+  }, [termsAttempt]);
 
   async function handleLogin() {
     setError("");
@@ -128,6 +146,8 @@ export default function LoginScreen() {
           </View>
 
           <View className="mt-5 rounded-2xl border border-[#DDE2D6] bg-white p-4">
+            {termsLoading ? <Text className="mb-2 text-[10px] text-[#687263]">Carregando termos e política de privacidade...</Text> : null}
+            {termsError ? <View className="mb-3 rounded-xl border border-[#D9AAA2] bg-[#F8EAE6] p-3"><Text accessibilityRole="alert" className="text-[10px] leading-4 text-[#914C43]">{termsError}</Text><Pressable onPress={() => { setTermsError(""); setTermsLoading(true); setTermsAttempt(value => value + 1); }} className="mt-2 self-start rounded-lg bg-[#914C43] px-3 py-2"><Text className="text-[10px] font-extrabold text-white">Tentar carregar novamente</Text></Pressable></View> : null}
             <Pressable onPress={() => setTermsVisible(true)} className="self-start">
               <Text className="text-[11px] font-extrabold text-[#526447]">Ler termos de uso do aluno</Text>
             </Pressable>

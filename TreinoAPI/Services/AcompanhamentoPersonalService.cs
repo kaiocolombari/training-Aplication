@@ -44,20 +44,48 @@ public sealed class AcompanhamentoPersonalService
             .ToListAsync();
         var alunoIds = alunos.Select(a => a.Id).ToArray();
 
-        var sessoes = await _db.ExecucoesTreino.AsNoTracking()
+        // Aggregate session counters in PostgreSQL instead of loading every session and
+        // repeatedly scanning the same list for each athlete.
+        var estatisticasSessoes = await _db.ExecucoesTreino.AsNoTracking()
+            .Where(e => alunoIds.Contains(e.Treino.AlunoId) && e.Fim.HasValue)
+            .GroupBy(e => e.Treino.AlunoId)
+            .Select(group => new
+            {
+                AlunoId = group.Key,
+                SessoesRecentes = group.Count(e => e.Data >= inicioSemana),
+                AguardandoRevisao = group.Count(e => !e.RevisadaEm.HasValue),
+                UltimaExecucaoEm = group.Max(e => e.Fim)
+            })
+            .ToDictionaryAsync(item => item.AlunoId);
+
+        var alertasDorPorAluno = await _db.ExecucoesExercicio.AsNoTracking()
+            .Where(ex => alunoIds.Contains(ex.ExecucaoTreino.Treino.AlunoId) &&
+                ex.ExecucaoTreino.Fim.HasValue && ex.ExecucaoTreino.Data >= inicioSemana &&
+                (ex.StatusDor == "pain" || ex.StatusDor == "discomfort"))
+            .GroupBy(ex => ex.ExecucaoTreino.Treino.AlunoId)
+            .Select(group => new { AlunoId = group.Key, Total = group.Count() })
+            .ToDictionaryAsync(item => item.AlunoId, item => item.Total);
+
+        // Only the 60 most recent sessions need the full exercise/set graph for the
+        // recent-activity cards. Split queries avoid a large joined result.
+        var sessoesRecentes = await _db.ExecucoesTreino.AsNoTracking()
             .Where(e => alunoIds.Contains(e.Treino.AlunoId) && e.Fim.HasValue)
             .Include(e => e.Treino).ThenInclude(t => t.Aluno)
             .Include(e => e.Exercicios).ThenInclude(ex => ex.Series)
+            .AsSplitQuery()
             .OrderByDescending(e => e.Fim)
-            .Take(250)
+            .Take(60)
             .ToListAsync();
 
-        var sessoesRecentes = sessoes
-            .Where(e => e.Data >= inicioSemana)
-            .ToList();
-        var sessoesSemRevisao = sessoes
-            .Where(e => !e.RevisadaEm.HasValue)
-            .ToList();
+        // The review queue needs exercise-level pain flags, but not the individual sets.
+        var sessoesSemRevisao = await _db.ExecucoesTreino.AsNoTracking()
+            .Where(e => alunoIds.Contains(e.Treino.AlunoId) && e.Fim.HasValue && !e.RevisadaEm.HasValue)
+            .Include(e => e.Treino).ThenInclude(t => t.Aluno)
+            .Include(e => e.Exercicios)
+            .AsSplitQuery()
+            .OrderByDescending(e => e.Fim)
+            .Take(100)
+            .ToListAsync();
 
         var solicitacoesQuery = _db.SolicitacoesAvaliacoes.AsNoTracking()
             .Where(s => alunoIds.Contains(s.AlunoId) && s.Status == "PENDENTE");
@@ -98,12 +126,12 @@ public sealed class AcompanhamentoPersonalService
             })
             .ToListAsync();
 
-        var execucoesDto = sessoes.Take(60).Select(MapearExecucao).ToList();
-        var alertasDor = execucoesDto.Sum(e => e.RelatosDor);
+        var execucoesDto = sessoesRecentes.Select(MapearExecucao).ToList();
+        var alertasDor = alertasDorPorAluno.Values.Sum();
         var alunosDto = alunos.Select(aluno =>
         {
-            var sessoesAluno = sessoes.Where(e => e.Treino.AlunoId == aluno.Id).ToList();
-            var semanaAluno = sessoesAluno.Count(e => e.Data >= inicioSemana);
+            estatisticasSessoes.TryGetValue(aluno.Id, out var estatisticas);
+            alertasDorPorAluno.TryGetValue(aluno.Id, out var alertasAluno);
             return new AlunoAcompanhamentoDTO
             {
                 AlunoId = aluno.Id,
@@ -111,15 +139,15 @@ public sealed class AcompanhamentoPersonalService
                 Email = aluno.Email,
                 PossuiFichaTecnica = aluno.PossuiFichaTecnica,
                 TreinosAtivos = aluno.TreinosAtivos,
-                SessoesNosUltimos7Dias = semanaAluno,
-                EnviosAguardandoRevisao = sessoesAluno.Count(e => !e.RevisadaEm.HasValue),
-                AlertasDeDor = sessoesAluno.Sum(e => e.Exercicios.Count(ex => ex.StatusDor == "pain" || ex.StatusDor == "discomfort")),
-                UltimaExecucaoEm = sessoesAluno.Select(e => e.Fim).FirstOrDefault()
+                SessoesNosUltimos7Dias = estatisticas?.SessoesRecentes ?? 0,
+                EnviosAguardandoRevisao = estatisticas?.AguardandoRevisao ?? 0,
+                AlertasDeDor = alertasAluno,
+                UltimaExecucaoEm = estatisticas?.UltimaExecucaoEm
             };
         }).ToList();
 
         var pendencias = new List<PendenciaAcompanhamentoDTO>();
-        pendencias.AddRange(sessoesSemRevisao.Take(100).Select(e => new PendenciaAcompanhamentoDTO
+        pendencias.AddRange(sessoesSemRevisao.Select(e => new PendenciaAcompanhamentoDTO
         {
             Tipo = "TREINO_RECEBIDO",
             Titulo = $"Revisar treino: {e.Treino.Nome}",
@@ -172,7 +200,7 @@ public sealed class AcompanhamentoPersonalService
             GeradoEm = agora,
             AlunosAtivos = alunos.Count,
             SessoesNosUltimos7Dias = sessoesRecentes.Count,
-            EnviosAguardandoRevisao = sessoesSemRevisao.Count,
+            EnviosAguardandoRevisao = estatisticasSessoes.Values.Sum(item => item.AguardandoRevisao),
             AlertasDeDor = alertasDor,
             SolicitacoesAvaliacaoPendentes = solicitacoes.Count,
             FeedbacksNovos = feedbacks.Count,

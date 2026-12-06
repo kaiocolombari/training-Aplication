@@ -138,14 +138,35 @@ async function refreshSession(): Promise<boolean> {
     if (!refreshInFlight) {
         refreshInFlight = (async () => {
             try {
-                const token = await loadCsrfToken();
-                const response = await fetchWithTimeout(`${API_URL}/api/auth/refresh`, {
-                    method: "POST",
-                    credentials: "include",
-                    headers: { "X-CSRF-TOKEN": token, Accept: "application/json" },
-                }, "/api/auth/refresh", false);
-                if (response.ok) csrfToken = null;
-                return response.ok;
+                const rotate = async () => {
+                    // Cookies are shared by tabs. A different tab may already have
+                    // rotated the refresh token while this tab waited for the lock.
+                    const currentSession = await fetchWithTimeout(`${API_URL}/api/auth/me`, {
+                        method: "GET",
+                        credentials: "include",
+                        headers: { Accept: "application/json" },
+                    }, "/api/auth/me", false, 8_000);
+                    if (currentSession.ok) return true;
+                    if (currentSession.status !== 401) return false;
+
+                    const token = await loadCsrfToken();
+                    const response = await fetchWithTimeout(`${API_URL}/api/auth/refresh`, {
+                        method: "POST",
+                        credentials: "include",
+                        headers: { "X-CSRF-TOKEN": token, Accept: "application/json" },
+                    }, "/api/auth/refresh", false);
+                    if (response.ok) csrfToken = null;
+                    return response.ok;
+                };
+
+                const lockManager = typeof navigator !== "undefined"
+                    ? (navigator as Navigator & {
+                        locks?: { request<T>(name: string, callback: () => Promise<T>): Promise<T> };
+                    }).locks
+                    : undefined;
+                return lockManager
+                    ? await lockManager.request("ggp-auth-refresh", rotate)
+                    : await rotate();
             } catch {
                 return false;
             } finally {

@@ -4,8 +4,10 @@ import { VideoView, useVideoPlayer } from "expo-video";
 
 import { SkeletonBlock, SkeletonPulse } from "@/components/Skeletons";
 import { getApiBaseUrl, getFreshAccessToken } from "@/services/api";
+import { useConnectivity } from "@/context/ConnectivityContext";
 
 export function ExerciseVideoPlayer({ url, title }: { url: string; title?: string | null }) {
+  const { status } = useConnectivity();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const player = useVideoPlayer(null, (instance) => {
@@ -80,8 +82,8 @@ export function ExerciseVideoPlayer({ url, title }: { url: string; title?: strin
       ) : null}
       {error ? (
         <View className="absolute inset-0 items-center justify-center bg-[#17211B] px-5">
-          <Text className="text-[11px] font-bold text-white">Sentimos muito, não foi possível carregar esta demonstração.</Text>
-          <Text className="mt-1 text-center text-[9px] text-white/60">Confira sua conexão. Se o vídeo continuar indisponível, avise a equipe.</Text>
+          <Text className="text-[11px] font-bold text-white">{status === "offline" ? "Demonstração indisponível no modo offline." : "Sentimos muito, não foi possível carregar esta demonstração."}</Text>
+          <Text className="mt-1 text-center text-[9px] text-white/60">{status === "offline" ? "Este vídeo ainda não está salvo no aparelho. O restante do treino continua disponível." : "Confira sua conexão. Se o vídeo continuar indisponível, avise a equipe."}</Text>
         </View>
       ) : null}
       <View className="flex-row items-center justify-between px-3 py-2">

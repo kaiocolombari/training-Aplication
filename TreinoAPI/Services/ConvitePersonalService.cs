@@ -72,12 +72,27 @@ public sealed class ConvitePersonalService(AppDbContext db, CurrentUserService c
             return new ConvitePublicoDTO();
         var hash = HashToken(token);
         var convite = await db.ConvitesPersonais.AsNoTracking()
-            .Where(c => c.TokenHash == hash && c.RevogadoEm == null && c.ExpiraEm > DateTime.UtcNow && c.Personal.Usuario!.Ativo)
-            .Select(c => new { c.Apelido, c.Personal.Nome })
+            .Where(c => c.TokenHash == hash)
+            .Select(c => new
+            {
+                c.Apelido,
+                PersonalNome = c.Personal.Nome,
+                c.RevogadoEm,
+                c.ExpiraEm,
+                PersonalAtivo = c.Personal.Usuario!.Ativo
+            })
             .FirstOrDefaultAsync();
-        return convite is null
-            ? new ConvitePublicoDTO()
-            : new ConvitePublicoDTO { Valido = true, PersonalNome = convite.Nome, Apelido = convite.Apelido ?? "Convite" };
+        if (convite is null || convite.RevogadoEm is not null || convite.ExpiraEm <= DateTime.UtcNow)
+            return new ConvitePublicoDTO();
+        if (!convite.PersonalAtivo)
+            return new ConvitePublicoDTO { MotivoInvalidade = "PERSONAL_DESATIVADO" };
+
+        return new ConvitePublicoDTO
+        {
+            Valido = true,
+            PersonalNome = convite.PersonalNome,
+            Apelido = convite.Apelido ?? "Convite"
+        };
     }
 
     public async Task<List<ConvitesPersonalResumoDTO>> ObterResumoEquipeAsync()
@@ -89,18 +104,19 @@ public sealed class ConvitePersonalService(AppDbContext db, CurrentUserService c
         foreach (var personal in personais)
         {
             var convidados = await db.Alunos.AsNoTracking()
-                .Where(a => a.ConvidadoPorPersonalId == personal.Id && a.Usuario.Ativo)
+                .Where(a => a.ConvidadoPorPersonalId == personal.Id)
                 .OrderByDescending(a => a.CriadoEm)
                 .Select(a => new ConvidadoResumoDTO
                 {
                     AlunoId = a.Id, Nome = a.NomeCompleto, Email = a.Usuario.Email,
-                    StatusCadastro = a.StatusCadastro.ToString(), CriadoEm = a.CriadoEm,
+                    StatusCadastro = a.StatusCadastro.ToString(), ContaAtiva = a.Usuario.Ativo, CriadoEm = a.CriadoEm,
                     ConviteApelido = a.ConvitePersonal != null ? a.ConvitePersonal.Apelido : null
                 }).ToListAsync();
             resultado.Add(new ConvitesPersonalResumoDTO
             {
                 PersonalId = personal.Id,
                 PersonalNome = string.IsNullOrWhiteSpace(personal.Nome) ? personal.Usuario?.Email ?? "Personal" : personal.Nome,
+                Ativo = personal.Usuario?.Ativo ?? false,
                 ConvitesCriados = await db.ConvitesPersonais.CountAsync(c => c.PersonalId == personal.Id),
                 PessoasRegistradas = convidados.Count,
                 CadastrosPendentes = convidados.Count(a => a.StatusCadastro == "PENDENTE"),

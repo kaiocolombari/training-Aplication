@@ -57,7 +57,7 @@ Configure os valores reais no ambiente de produção (não versione .env):
 | FORWARDED_HEADERS_ENABLED | true somente quando atrás de proxy reverso confiável |
 | FORWARDED_TRUSTED_PROXIES | IPs reais dos proxies confiáveis, separados por ; |
 
-A API falha no startup em produção se Turnstile estiver desativado ou se site key, secret ou hostname estiverem ausentes. Em desenvolvimento, o Turnstile fica desativado por padrão e o widget usa um token local de bypass; esse bypass só é aceito pelo backend em Development.
+A API falha no startup em produção se Turnstile estiver desativado ou se site key, secret ou hostname estiverem ausentes. No desenvolvimento local, o widget usa as chaves públicas de teste do Cloudflare Turnstile: a site key `3x00000000000000000000FF` força um desafio interativo e a secret key de teste `1x0000000000000000000000000000000AA` valida somente os tokens de teste. O backend ignora `action` e `hostname` exclusivamente quando está em `Development` e a secret key é exatamente essa chave pública de teste. Nunca use essas chaves em produção.
 
 ### Web
 | Variável | Uso |
@@ -65,7 +65,10 @@ A API falha no startup em produção se Turnstile estiver desativado ou se site 
 | VITE_API_URL | URL pública da API |
 | VITE_TURNSTILE_SITE_KEY | Site key pública do Turnstile (nunca coloque a secret key aqui) |
 | VITE_WHATSAPP_CONTACT_URL | Link completo de contato da equipe, usando o número real |
+| VITE_WHATSAPP_GROUP_URL | Link oficial de convite para o grupo de WhatsApp da equipe |
 | VITE_MOBILE_APP_URL | URL HTTPS de download do APK Android distribuído pela equipe |
+
+O telefone do aluno é obrigatório no formulário de convite. A API valida também a quantidade de dígitos (10 a 13, incluindo DDD e código de país quando houver); a validação não depende apenas do atributo `required` do navegador.
 
 ### Mobile
 | Variável | Uso |
@@ -74,7 +77,7 @@ A API falha no startup em produção se Turnstile estiver desativado ou se site 
 | EXPO_PUBLIC_WEB_APP_URL | URL base do site, usada para abrir o formulário pendente |
 | EXPO_PUBLIC_WHATSAPP_CONTACT_URL | Link de contato da equipe |
 
-O cliente precisa fornecer o número/URL oficial do WhatsApp e a URL de hospedagem do APK. Esses valores não foram inventados.
+O cliente precisa fornecer o número/URL oficial de contato do WhatsApp, o link de convite do grupo e a URL de hospedagem do APK. Esses valores não foram inventados.
 
 ## Proteções anti-bot
 1. Cloudflare Turnstile é validado no servidor; não basta enviar um token do navegador.

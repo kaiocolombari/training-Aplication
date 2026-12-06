@@ -1,0 +1,4 @@
+html, body, #root { min-height: 100%; }
+#root { min-height: 100vh; }
+::selection { background: #d9efb6; color: #243a2c; }
+:focus-visible { outline: 2px solid #91b85d; outline-offset: 2px; }

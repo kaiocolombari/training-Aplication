@@ -184,6 +184,7 @@ public class TreinoExercicioService
             TreinoId = exercicio.TreinoId,
             Exercicio = exercicio.Exercicio,
             ExercicioCatalogoId = exercicio.ExercicioCatalogoId,
+            GrupoMuscular = exercicio.ExercicioCatalogo?.GrupoMuscular,
             Etapas = exercicio.ExercicioCatalogo?.Etapas ?? [],
             VideoUrl = ObterVideoUrl(exercicio.ExercicioCatalogo),
             VideoTitulo = exercicio.ExercicioCatalogo?.Videos

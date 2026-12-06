@@ -73,7 +73,6 @@ public class AlunoService
     public async Task<List<AlunoDTO>> Listar(IEnumerable<Guid>? alunoIds = null)
     {
         var query = _context.Alunos.AsNoTracking()
-            .Include(a => a.Usuario)
             .Where(a => a.Usuario.Ativo && a.StatusCadastro == StatusCadastroAluno.APROVADO)
             .AsQueryable();
         if (alunoIds is not null)
@@ -105,30 +104,31 @@ public class AlunoService
 
     public async Task<AlunoDTO?> BuscarPorId(Guid id)
     {
-        var aluno = await _context.Alunos
-            .AsNoTracking()
-            .Include(a => a.Usuario)
-            .Include(a => a.ConvidadoPorPersonal)
-            .Include(a => a.Avaliacoes.Where(av => av.Ativo))
-            .Include(a => a.Treinos.Where(t => t.Ativo))
-            .Include(a => a.Anamneses)
-            .Include(a => a.TestesCarga)
-            .Include(a => a.Periodizacoes)
-            .FirstOrDefaultAsync(a => a.Id == id && a.Usuario.Ativo);
-
-        return aluno is null ? null : Mapear(aluno, aluno.Usuario);
+        return await _context.Alunos.AsNoTracking()
+            .Where(a => a.Id == id && a.Usuario.Ativo)
+            .Select(a => new AlunoDTO
+            {
+                Id = a.Id,
+                NomeCompleto = a.NomeCompleto,
+                Email = a.Usuario.Email,
+                Telefone = a.Usuario.Telefone,
+                Genero = a.Genero,
+                DataNascimento = a.DataNascimento,
+                Etnia = a.Etnia,
+                CriadoEm = a.CriadoEm,
+                StatusCadastro = a.StatusCadastro.ToString(),
+                ConvidadoPorPersonalNome = a.ConvidadoPorPersonal != null ? a.ConvidadoPorPersonal.Nome : null,
+                PossuiFichaTecnica = a.Avaliacoes.Any(av => av.Ativo) ||
+                    a.Treinos.Any(t => t.Ativo) || a.Anamneses.Any() ||
+                    a.TestesCarga.Any() || a.Periodizacoes.Any()
+            })
+            .FirstOrDefaultAsync();
     }
 
     public async Task<AlunoDTO?> Atualizar(Guid id, AtualizarAlunoDTO dto)
     {
         var aluno = await _context.Alunos
             .Include(a => a.Usuario)
-            .Include(a => a.ConvidadoPorPersonal)
-            .Include(a => a.Avaliacoes.Where(av => av.Ativo))
-            .Include(a => a.Treinos.Where(t => t.Ativo))
-            .Include(a => a.Anamneses)
-            .Include(a => a.TestesCarga)
-            .Include(a => a.Periodizacoes)
             .FirstOrDefaultAsync(a => a.Id == id && a.Usuario.Ativo);
 
         if (aluno is null)
@@ -154,7 +154,7 @@ public class AlunoService
         aluno.Diastolica = dto.Diastolica;
 
         await _context.SaveChangesAsync();
-        return Mapear(aluno, aluno.Usuario);
+        return await BuscarPorId(id);
     }
 
     public async Task<bool> Deletar(Guid id, MotivoOperacaoDTO? dto)

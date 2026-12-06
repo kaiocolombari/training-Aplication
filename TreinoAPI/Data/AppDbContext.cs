@@ -593,6 +593,15 @@ public class AppDbContext : DbContext
 
         modelBuilder.Entity<ExecucaoTreino>()
             .HasIndex(e => new { e.TreinoId, e.Data });
+        modelBuilder.Entity<ExecucaoTreino>()
+            .HasIndex(e => new { e.TreinoId, e.Fim })
+            .HasFilter("\"Fim\" IS NOT NULL");
+        modelBuilder.Entity<ExecucaoTreino>()
+            .HasIndex(e => new { e.TreinoId, e.Fim })
+            .HasFilter("\"Fim\" IS NOT NULL");
+        modelBuilder.Entity<ExecucaoTreino>()
+            .HasIndex(e => new { e.TreinoId, e.RevisadaEm, e.Fim })
+            .HasFilter("\"Fim\" IS NOT NULL AND \"RevisadaEm\" IS NULL");
 
         modelBuilder.Entity<AnaliseEstatistica>()
             .Property(a => a.FerramentaId).HasMaxLength(60);
@@ -642,6 +651,8 @@ public class AppDbContext : DbContext
             .Property(e => e.StatusDor).HasMaxLength(20).HasDefaultValue("none");
         modelBuilder.Entity<ExecucaoExercicio>()
             .Property(e => e.Feedback).HasMaxLength(2000);
+        modelBuilder.Entity<ExecucaoExercicio>()
+            .HasIndex(e => new { e.ExecucaoTreinoId, e.StatusDor });
 
         modelBuilder.Entity<ExecucaoSerie>()
             .HasOne(s => s.ExecucaoExercicio)

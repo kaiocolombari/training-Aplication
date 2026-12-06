@@ -24,6 +24,24 @@ const BIOMETRIC_ENABLED_KEY = "@treino-system/biometric-enabled";
 const BIOMETRIC_VERSION_KEY = "@treino-system/biometric-version";
 const BIOMETRIC_REFRESH_TOKEN_KEY = "treino-system-biometric-refresh-token";
 const LEGACY_BIOMETRIC_CREDENTIALS_KEY = "treino-system-biometric-login";
+const CACHED_USER_KEY = "@treino-system/cached-auth-user:v1";
+
+async function saveCachedUser(user: AuthUser, remember: boolean) {
+  if (remember) await AsyncStorage.setItem(CACHED_USER_KEY, JSON.stringify(user));
+  else await AsyncStorage.removeItem(CACHED_USER_KEY);
+}
+
+async function readCachedUser() {
+  const raw = await AsyncStorage.getItem(CACHED_USER_KEY);
+  if (!raw) return null;
+  try {
+    const user = JSON.parse(raw) as AuthUser;
+    return user.tipo === "ALUNO" && user.usuarioId && user.alunoId ? user : null;
+  } catch {
+    await AsyncStorage.removeItem(CACHED_USER_KEY);
+    return null;
+  }
+}
 
 interface AuthContextValue {
   user: AuthUser | null;
@@ -87,16 +105,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (shouldRemember && biometric !== "true") {
           const stored = await restoreAuthTokens();
           if (stored) {
-            const currentUser = await authService.me();
-            if (currentUser.tipo === "ALUNO") {
-              if (mounted) setUser(currentUser);
-            } else {
-              await clearAuthTokens();
-              await AsyncStorage.removeItem(REMEMBER_KEY);
-              if (mounted) setRememberMe(false);
+            try {
+              const currentUser = await authService.me();
+              if (currentUser.tipo === "ALUNO") {
+                await saveCachedUser(currentUser, true);
+                if (mounted) setUser(currentUser);
+              } else {
+                await clearAuthTokens();
+                await AsyncStorage.multiRemove([REMEMBER_KEY, CACHED_USER_KEY]);
+                if (mounted) setRememberMe(false);
+              }
+            } catch (cause) {
+              const cachedUser = cause instanceof ApiError && cause.status === 0 ? await readCachedUser() : null;
+              if (cachedUser) {
+                if (mounted) setUser(cachedUser);
+              } else if (cause instanceof ApiError && cause.status === 401) {
+                await clearAuthTokens();
+                await AsyncStorage.multiRemove([REMEMBER_KEY, CACHED_USER_KEY]);
+                if (mounted) setRememberMe(false);
+              }
             }
           } else {
-            await AsyncStorage.removeItem(REMEMBER_KEY);
+            await AsyncStorage.multiRemove([REMEMBER_KEY, CACHED_USER_KEY]);
             if (mounted) setRememberMe(false);
           }
         }
@@ -139,6 +169,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const { usuario, ...sessionTokens } = session;
     await setAuthTokens(sessionTokens, remember);
     await persistPreferences(payload.email, remember);
+    await saveCachedUser(usuario, remember);
 
     if (enableBiometric && biometricAvailable && Platform.OS !== "web") {
       try {
@@ -199,6 +230,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         setBiometricEnabled(false);
         throw new ApiError("Seu acesso biométrico expirou. Entre com sua senha para ativá-lo novamente.", 401);
       }
+      if (error instanceof ApiError && error.status === 0) {
+        const [stored, cachedUser] = await Promise.all([restoreAuthTokens(), readCachedUser()]);
+        if (stored && cachedUser) {
+          setUser(cachedUser);
+          return;
+        }
+      }
       throw error;
     }
     if (session.usuario.tipo !== "ALUNO") {
@@ -212,6 +250,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const remember = (await AsyncStorage.getItem(REMEMBER_KEY)) === "true";
     const { usuario, ...sessionTokens } = session;
     await setAuthTokens(sessionTokens, remember);
+    await saveCachedUser(usuario, remember);
     try {
       await SecureStore.setItemAsync(BIOMETRIC_REFRESH_TOKEN_KEY, session.refreshToken, {
         requireAuthentication: true,
@@ -228,8 +267,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const refreshUser = useCallback(async () => {
     const currentUser = await authService.me();
+    await saveCachedUser(currentUser, rememberMe);
     setUser(currentUser);
-  }, []);
+  }, [rememberMe]);
 
   async function logout() {
     const currentTokens = getCurrentAuthTokens();
@@ -241,6 +281,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } finally {
       await clearAuthTokens();
       await persistPreferences("", false);
+      await AsyncStorage.removeItem(CACHED_USER_KEY);
       setUser(null);
     }
   }

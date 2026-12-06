@@ -6,6 +6,7 @@ public class TreinoExercicioDTO
     public Guid TreinoId { get; set; }
     public string Exercicio { get; set; } = string.Empty;
     public Guid? ExercicioCatalogoId { get; set; }
+    public string? GrupoMuscular { get; set; }
     public string? VideoUrl { get; set; }
     public string? VideoTitulo { get; set; }
     public List<ImagemExercicioDTO> Imagens { get; set; } = new();

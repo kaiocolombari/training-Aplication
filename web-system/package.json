@@ -18,6 +18,7 @@
     "highcharts": "^12.6.0",
     "highcharts-react-official": "^3.2.3",
     "isbot": "^5.1.36",
+    "open-anatomy-3d": "^0.1.0",
     "react": "^19.2.6",
     "react-datepicker": "^9.1.0",
     "react-dom": "^19.2.6",

@@ -3,6 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { AppState, type AppStateStatus } from "react-native";
 
 import { useAuth } from "@/context/AuthContext";
+import { useConnectivity } from "@/context/ConnectivityContext";
 import { useWorkout } from "@/context/WorkoutContext";
 import {
   studentService,
@@ -26,29 +27,48 @@ const EMPTY_DATA: StudentDashboardData = {
   unavailableSections: [],
 };
 
-const DASHBOARD_CACHE_PREFIX = "@treino-system/dashboard:v1";
+const DASHBOARD_CACHE_PREFIX = "@treino-system/dashboard:v2";
+const LEGACY_DASHBOARD_CACHE_PREFIX = "@treino-system/dashboard:v1";
+const DAY_NOTES_PREFIX = "@treino-system/workout-day-notes:v1";
 
 function localDateKey(date = new Date()) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
+function weekRange(date = new Date()) {
+  const start = new Date(date.getFullYear(), date.getMonth(), date.getDate());
+  start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+  const end = new Date(start);
+  end.setDate(end.getDate() + 6);
+  return { start: localDateKey(start), end: localDateKey(end) };
+}
+
 function dashboardCacheKey(studentId: string) {
-  return `${DASHBOARD_CACHE_PREFIX}:${studentId}:${localDateKey()}`;
+  return `${DASHBOARD_CACHE_PREFIX}:${studentId}:${weekRange().start}`;
+}
+
+function legacyDashboardCacheKey(studentId: string) {
+  return `${LEGACY_DASHBOARD_CACHE_PREFIX}:${studentId}:${localDateKey()}`;
 }
 
 type DashboardCache = {
-  date: string;
+  weekStart: string;
   catalogVersion: string | null;
   savedAt: string;
   data: StudentDashboardData;
 };
 
 function compactDashboardData(value: StudentDashboardData): StudentDashboardData {
+  const range = weekRange();
+  const schedule = value.schedule.filter(item => item.date >= range.start && item.date <= range.end);
+  const workoutIds = new Set(schedule.flatMap(item => item.workouts.map(workout => workout.id)));
   const cutoff = new Date();
   cutoff.setDate(cutoff.getDate() - 30);
   const cutoffKey = localDateKey(cutoff);
   return {
     ...value,
+    workouts: value.workouts.filter(workout => workoutIds.has(workout.id)),
+    schedule,
     evaluations: value.evaluations.slice(-12),
     executions: value.executions.filter(item => item.data.slice(0, 10) >= cutoffKey).slice(-100),
     volumeCycles: value.volumeCycles.slice(-6),
@@ -71,12 +91,15 @@ type StudentDataContextValue = {
   registerVolumeMonth: (cycleId: string, mesCiclo: number, seriesInformadas: number, observacao: string) => Promise<void>;
   submitFeedback: (payload: { personalId: string | null; categoria: StudentFeedback["categoria"]; nota: number; comentario: string }) => Promise<void>;
   reportMissingVideo: (payload: MissingVideoReport) => Promise<void>;
+  dayNotes: Record<string, string>;
+  saveDayNote: (date: string, note: string) => Promise<void>;
 };
 
 const StudentDataContext = createContext<StudentDataContextValue | null>(null);
 
 export function StudentDataProvider({ children }: { children: ReactNode }) {
   const { user, isLoading: authLoading } = useAuth();
+  const { isOnline } = useConnectivity();
   const { syncSessionVideos } = useWorkout();
   const [data, setData] = useState(EMPTY_DATA);
   const [isLoading, setIsLoading] = useState(true);
@@ -84,8 +107,13 @@ export function StudentDataProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [cacheReady, setCacheReady] = useState(false);
   const [cacheHasData, setCacheHasData] = useState(false);
+  const [dayNotes, setDayNotes] = useState<Record<string, string>>({});
+  const dayNotesRef = useRef<Record<string, string>>({});
+  const dataRef = useRef(data);
   const studentIdRef = useRef<string | null>(null);
   const catalogVersionRef = useRef<string | null>(null);
+  const wasOnlineRef = useRef(false);
+  const refreshInFlightRef = useRef<{ studentId: string; promise: Promise<void> } | null>(null);
 
   const refresh = useCallback(async () => {
     if (!user?.alunoId || user.statusCadastro !== "APROVADO") {
@@ -95,32 +123,61 @@ export function StudentDataProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    setIsRefreshing(true);
-    setError(null);
+    const currentStudentId = user.alunoId;
+    const existing = refreshInFlightRef.current;
+    if (existing?.studentId === currentStudentId) return existing.promise;
+
+    const task = (async () => {
+      setIsRefreshing(true);
+      setError(null);
+      try {
+        const [result, catalogVersion] = await Promise.all([
+          studentService.getDashboard(currentStudentId),
+          studentService.getCatalogVersion().catch(() => null),
+        ]);
+        if (studentIdRef.current !== currentStudentId) return;
+        const cachedData = dataRef.current;
+        const resultToStore = result.unavailableSections.includes("periodizacao") && cachedData.schedule.length > 0
+          ? (() => {
+            const scheduleByDate = new Map(cachedData.schedule.map(day => [day.date, day]));
+            result.schedule.forEach(day => scheduleByDate.set(day.date, day));
+            const workoutsById = new Map(cachedData.workouts.map(workout => [workout.id, workout]));
+            result.workouts.forEach(workout => workoutsById.set(workout.id, workout));
+            return {
+              ...result,
+              schedule: [...scheduleByDate.values()].sort((a, b) => a.date.localeCompare(b.date)),
+              workouts: [...workoutsById.values()],
+              periodization: result.periodization ?? cachedData.periodization,
+            };
+          })()
+          : result;
+        dataRef.current = resultToStore;
+        syncSessionVideos(resultToStore.workouts);
+        setData(resultToStore);
+        setCacheHasData(true);
+        catalogVersionRef.current = catalogVersion;
+        await AsyncStorage.setItem(dashboardCacheKey(currentStudentId), JSON.stringify({
+          weekStart: weekRange().start,
+          catalogVersion,
+          savedAt: new Date().toISOString(),
+          data: compactDashboardData(resultToStore),
+        } satisfies DashboardCache)).catch(() => undefined);
+      } catch (cause) {
+        const message = cause instanceof Error ? cause.message : "Não foi possível carregar seus dados.";
+        if (studentIdRef.current === currentStudentId) setError(message);
+        throw cause;
+      } finally {
+        if (studentIdRef.current === currentStudentId) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
+      }
+    })();
+    refreshInFlightRef.current = { studentId: currentStudentId, promise: task };
     try {
-      const currentStudentId = user.alunoId;
-      const [result, catalogVersion] = await Promise.all([
-        studentService.getDashboard(currentStudentId),
-        studentService.getCatalogVersion().catch(() => null),
-      ]);
-      if (studentIdRef.current !== currentStudentId) return;
-      syncSessionVideos(result.workouts);
-      setData(result);
-      setCacheHasData(true);
-      catalogVersionRef.current = catalogVersion;
-      await AsyncStorage.setItem(dashboardCacheKey(currentStudentId), JSON.stringify({
-        date: localDateKey(),
-        catalogVersion,
-        savedAt: new Date().toISOString(),
-        data: compactDashboardData(result),
-      } satisfies DashboardCache)).catch(() => undefined);
-    } catch (cause) {
-      const message = cause instanceof Error ? cause.message : "Não foi possível carregar seus dados.";
-      setError(message);
-      throw cause;
+      await task;
     } finally {
-      setIsLoading(false);
-      setIsRefreshing(false);
+      if (refreshInFlightRef.current?.promise === task) refreshInFlightRef.current = null;
     }
   }, [user?.alunoId, user?.statusCadastro, syncSessionVideos]);
 
@@ -137,11 +194,14 @@ export function StudentDataProvider({ children }: { children: ReactNode }) {
     if (authLoading) return;
     if (!user || !user.alunoId || user.statusCadastro !== "APROVADO") {
       studentIdRef.current = null;
+      dataRef.current = EMPTY_DATA;
       setData(EMPTY_DATA);
       setError(null);
       setIsLoading(false);
       setCacheReady(false);
       setCacheHasData(false);
+      dayNotesRef.current = {};
+      setDayNotes({});
       return;
     }
     const studentId = user.alunoId;
@@ -149,6 +209,9 @@ export function StudentDataProvider({ children }: { children: ReactNode }) {
     studentIdRef.current = studentId;
     setCacheReady(false);
     setCacheHasData(false);
+    dataRef.current = EMPTY_DATA;
+    dayNotesRef.current = {};
+    setDayNotes({});
     setData(EMPTY_DATA);
     setError(null);
     setIsLoading(true);
@@ -156,34 +219,43 @@ export function StudentDataProvider({ children }: { children: ReactNode }) {
     async function hydrate() {
       const key = dashboardCacheKey(studentId);
       try {
-        const [saved, keys] = await Promise.all([
+        const [saved, legacySaved, savedNotes] = await Promise.all([
           AsyncStorage.getItem(key),
-          AsyncStorage.getAllKeys(),
+          AsyncStorage.getItem(legacyDashboardCacheKey(studentId)),
+          AsyncStorage.getItem(`${DAY_NOTES_PREFIX}:${studentId}`),
         ]);
         if (!mounted || studentIdRef.current !== studentId) return;
-        const cache = saved ? JSON.parse(saved) as DashboardCache : null;
-        if (cache?.date === localDateKey() && cache.data) {
+        const legacyCache = !saved && legacySaved ? JSON.parse(legacySaved) as { date?: string; catalogVersion?: string | null; savedAt?: string; data?: StudentDashboardData } : null;
+        const cache = saved
+          ? JSON.parse(saved) as DashboardCache
+          : legacyCache?.date === localDateKey() && legacyCache.data
+            ? { weekStart: weekRange().start, catalogVersion: legacyCache.catalogVersion ?? null, savedAt: legacyCache.savedAt ?? new Date().toISOString(), data: compactDashboardData(legacyCache.data) }
+            : null;
+        if (cache?.weekStart === weekRange().start && cache.data) {
+          dataRef.current = cache.data;
           setData(cache.data);
           setCacheHasData(true);
           catalogVersionRef.current = cache.catalogVersion ?? null;
           setIsLoading(false);
+          if (!saved) await AsyncStorage.setItem(key, JSON.stringify(cache)).catch(() => undefined);
         } else {
+          dataRef.current = EMPTY_DATA;
           setData(EMPTY_DATA);
         }
+        if (savedNotes) {
+          try {
+            dayNotesRef.current = JSON.parse(savedNotes) as Record<string, string>;
+            setDayNotes(dayNotesRef.current);
+          } catch {
+            dayNotesRef.current = {};
+            setDayNotes({});
+          }
+        } else {
+          dayNotesRef.current = {};
+          setDayNotes({});
+        }
         setCacheReady(true);
-
-        const staleKeys = keys.filter(item => item.startsWith(`${DASHBOARD_CACHE_PREFIX}:${studentId}:`) && item !== key);
-        if (staleKeys.length) await AsyncStorage.multiRemove(staleKeys);
-
-        if (!cache || cache.date !== localDateKey()) {
-          await refresh();
-          return;
-        }
-
-        const latestVersion = await studentService.getCatalogVersion().catch(() => null);
-        if (mounted && latestVersion && latestVersion !== cache.catalogVersion) {
-          await refresh();
-        }
+        await refresh().catch(() => undefined);
       } catch (cause) {
         if (!mounted) return;
         setCacheReady(true);
@@ -198,7 +270,7 @@ export function StudentDataProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (!cacheReady || !cacheHasData || !user?.alunoId || user.statusCadastro !== "APROVADO" || studentIdRef.current !== user.alunoId) return;
     const cache: DashboardCache = {
-      date: localDateKey(),
+      weekStart: weekRange().start,
       catalogVersion: catalogVersionRef.current,
       savedAt: new Date().toISOString(),
       data: compactDashboardData(data),
@@ -207,7 +279,14 @@ export function StudentDataProvider({ children }: { children: ReactNode }) {
   }, [cacheReady, cacheHasData, data, user?.alunoId, user?.statusCadastro]);
 
   useEffect(() => {
-    if (!user?.alunoId || user.statusCadastro !== "APROVADO") return;
+    if (isOnline && !wasOnlineRef.current && cacheReady && user?.alunoId && user.statusCadastro === "APROVADO") {
+      void refresh().catch(() => undefined);
+    }
+    wasOnlineRef.current = isOnline;
+  }, [isOnline, cacheReady, user?.alunoId, user?.statusCadastro, refresh]);
+
+  useEffect(() => {
+    if (!user?.alunoId || user.statusCadastro !== "APROVADO" || !isOnline) return;
     let checking = false;
     const checkCatalog = async () => {
       if (checking || AppState.currentState !== "active") return;
@@ -231,7 +310,7 @@ export function StudentDataProvider({ children }: { children: ReactNode }) {
       clearInterval(interval);
       subscription.remove();
     };
-  }, [user?.alunoId, user?.statusCadastro, refresh]);
+  }, [user?.alunoId, user?.statusCadastro, refresh, isOnline]);
 
   const markNotificationRead = useCallback(async (id: string) => {
     await studentService.markNotificationRead(id);
@@ -274,18 +353,31 @@ export function StudentDataProvider({ children }: { children: ReactNode }) {
     }));
   }, []);
 
+  const saveDayNote = useCallback(async (date: string, note: string) => {
+    const next = { ...dayNotesRef.current };
+    if (note.trim()) next[date] = note;
+    else delete next[date];
+    dayNotesRef.current = next;
+    setDayNotes(next);
+    if (user?.alunoId) {
+      await AsyncStorage.setItem(DAY_NOTES_PREFIX + ":" + user.alunoId, JSON.stringify(next));
+    }
+  }, [user?.alunoId]);
+
+  const visibleData = useMemo(() => isOnline ? data : compactDashboardData(data), [data, isOnline]);
+
   const todayWorkout = useMemo(() => {
     const today = new Date();
     const key = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-    return data.schedule.find((day) => day.date === key)?.workouts[0] ?? null;
-  }, [data.schedule]);
+    return visibleData.schedule.find((day) => day.date === key)?.workouts[0] ?? null;
+  }, [visibleData.schedule]);
 
   const value = useMemo<StudentDataContextValue>(() => ({
-    data,
+    data: visibleData,
     isLoading,
     isRefreshing,
     error,
-    unreadNotifications: data.notifications.filter((item) => !item.lidaEm).length,
+    unreadNotifications: visibleData.notifications.filter((item) => !item.lidaEm).length,
     todayWorkout,
     refresh,
     refreshChat,
@@ -294,7 +386,9 @@ export function StudentDataProvider({ children }: { children: ReactNode }) {
     registerVolumeMonth,
     submitFeedback,
     reportMissingVideo,
-  }), [data, isLoading, isRefreshing, error, todayWorkout, refresh, refreshChat, markNotificationRead, markAllNotificationsRead, registerVolumeMonth, submitFeedback, reportMissingVideo]);
+    dayNotes,
+    saveDayNote,
+  }), [visibleData, isLoading, isRefreshing, error, todayWorkout, refresh, refreshChat, markNotificationRead, markAllNotificationsRead, registerVolumeMonth, submitFeedback, reportMissingVideo, dayNotes, saveDayNote]);
 
   return <StudentDataContext.Provider value={value}>{children}</StudentDataContext.Provider>;
 }

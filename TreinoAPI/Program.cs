@@ -3,12 +3,14 @@ using System.Diagnostics;
 using System.Net;
 using System.Text;
 using System.Threading.RateLimiting;
+using System.IO.Compression;
 using DotNetEnv;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.IdentityModel.Tokens;
@@ -83,7 +85,23 @@ builder.Services.Configure<TurnstileOptions>(options =>
     options.ExpectedHostname = builder.Configuration["TURNSTILE_EXPECTED_HOSTNAME"] ?? builder.Configuration["Turnstile:ExpectedHostname"];
 });
 
-builder.Services.AddDbContext<AppDbContext>(options => options.UseNpgsql(connectionString));
+// Reuse EF internal services and DbContext instances between requests. AppDbContext
+// has no per-request mutable state outside EF's normal scoped change tracker.
+builder.Services.AddDbContextPool<AppDbContext>(options => options.UseNpgsql(connectionString));
+builder.Services.AddResponseCompression(options =>
+{
+    options.EnableForHttps = true;
+    options.Providers.Add<BrotliCompressionProvider>();
+    options.Providers.Add<GzipCompressionProvider>();
+    options.MimeTypes = ResponseCompressionDefaults.MimeTypes.Concat([
+        "application/json",
+        "application/problem+json"
+    ]);
+});
+builder.Services.Configure<BrotliCompressionProviderOptions>(options =>
+    options.Level = CompressionLevel.Fastest);
+builder.Services.Configure<GzipCompressionProviderOptions>(options =>
+    options.Level = CompressionLevel.Fastest);
 builder.Services.AddControllers();
 builder.Services.Configure<ApiBehaviorOptions>(options =>
 {
@@ -453,6 +471,7 @@ if (!app.Environment.IsDevelopment())
 if (!app.Environment.IsDevelopment())
     app.UseHttpsRedirection();
 app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(30) });
+app.UseResponseCompression();
 app.Use(async (context, next) =>
 {
     if (context.Request.Path.StartsWithSegments("/hubs/chat") && context.WebSockets.IsWebSocketRequest)

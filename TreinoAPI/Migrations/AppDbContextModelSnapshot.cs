@@ -721,9 +721,9 @@ namespace TreinoAPI.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("ExecucaoTreinoId");
-
                     b.HasIndex("TreinoExercicioId");
+
+                    b.HasIndex("ExecucaoTreinoId", "StatusDor");
 
                     b.ToTable("ExecucoesExercicio");
                 });
@@ -848,6 +848,12 @@ namespace TreinoAPI.Migrations
                         .IsUnique();
 
                     b.HasIndex("TreinoId", "Data");
+
+                    b.HasIndex("TreinoId", "Fim")
+                        .HasFilter("\"Fim\" IS NOT NULL");
+
+                    b.HasIndex("TreinoId", "RevisadaEm", "Fim")
+                        .HasFilter("\"Fim\" IS NOT NULL AND \"RevisadaEm\" IS NULL");
 
                     b.ToTable("ExecucoesTreino");
                 });

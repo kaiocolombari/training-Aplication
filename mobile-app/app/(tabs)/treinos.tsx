@@ -1,24 +1,46 @@
 import { router } from "expo-router";
 import { ActivityIndicator, Text, View } from "react-native";
-import { Check, ChevronRight, Clock3, Dumbbell, Repeat2, RefreshCw } from "lucide-react-native";
+import { ChevronRight, Clock3, Dumbbell, Repeat2, RefreshCw } from "lucide-react-native";
 
 import { AppScreen, EnteringView, Eyebrow, MotionPressable, ProgressTrack, SectionTitle, Tag } from "@/components/ui";
 import { useStudentData } from "@/context/StudentDataContext";
 import { useWorkout } from "@/context/WorkoutContext";
 import { DataUnavailableNotice } from "@/components/DataUnavailableNotice";
 import { ScheduleSkeleton, WorkoutListSkeleton } from "@/components/Skeletons";
+import { WorkoutScheduleCalendar } from "@/components/WorkoutScheduleCalendar";
+import { useConnectivity } from "@/context/ConnectivityContext";
 
 export default function WorkoutsScreen() {
   const { activeSession, completedSets, totalSets, completedHistory } = useWorkout();
-  const { data, isLoading, isRefreshing, error, refresh } = useStudentData();
-  const totalExercises = data.workouts.reduce((sum, workout) => sum + workout.exercises.length, 0);
+  const { data, isLoading, isRefreshing, error, refresh, dayNotes, saveDayNote } = useStudentData();
+  const { status } = useConnectivity();
+  const offline = status !== "online";
+  const weekStartDate = new Date();
+  weekStartDate.setDate(weekStartDate.getDate() - ((weekStartDate.getDay() + 6) % 7));
+  const weekEndDate = new Date(weekStartDate);
+  weekEndDate.setDate(weekEndDate.getDate() + 6);
+  const localDateKey = (date: Date) => date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0") + "-" + String(date.getDate()).padStart(2, "0");
+  const weekStart = localDateKey(weekStartDate);
+  const weekEnd = localDateKey(weekEndDate);
+  const scheduleForMode = offline ? data.schedule.filter(day => day.date >= weekStart && day.date <= weekEnd) : data.schedule;
+  const currentWeekWorkoutIds = new Set(scheduleForMode.flatMap(day => day.workouts.map(workout => workout.id)));
+  const workoutsForMode = offline ? data.workouts.filter(workout => currentWeekWorkoutIds.has(workout.id)) : data.workouts;
+  const totalExercises = workoutsForMode.reduce((sum, workout) => sum + workout.exercises.length, 0);
   const agendaIndisponivel = data.unavailableSections.includes("periodizacao");
-  const fichaIndisponivel = Boolean(error) && data.workouts.length === 0;
+  const fichaIndisponivel = Boolean(error) && workoutsForMode.length === 0;
   const now = new Date();
   const completedThisMonth = completedHistory.filter(item => {
     const date = new Date(item.finishedAt);
     return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth();
   });
+  const completedWorkoutKeys = new Set([
+    ...data.executions.filter(item => item.fim).map(item => `${item.treinoId}:${item.data.slice(0, 10)}`),
+    ...completedHistory.map(item => `${item.workoutId}:${new Date(item.finishedAt).getFullYear()}-${String(new Date(item.finishedAt).getMonth() + 1).padStart(2, "0")}-${String(new Date(item.finishedAt).getDate()).padStart(2, "0")}`),
+  ]);
+
+  function openScheduledWorkout(workoutId: string, date: string) {
+    router.push({ pathname: "/treino/[id]", params: { id: workoutId, date } });
+  }
 
   return (
     <AppScreen refreshing={isRefreshing} onRefresh={() => void refresh().catch(() => undefined)}>
@@ -33,31 +55,18 @@ export default function WorkoutsScreen() {
         </MotionPressable>
       </View>
 
-      <SectionTitle action={data.periodization ? <Tag tone="lime">SEMANA {data.periodization.currentWeek} / {data.periodization.totalWeeks || "—"}</Tag> : undefined}>Agenda semanal</SectionTitle>
-      {isLoading && data.schedule.length === 0 ? <ScheduleSkeleton /> : agendaIndisponivel || fichaIndisponivel ? (
-        <DataUnavailableNotice title="Agenda indisponível" detail="Não foi possível consultar sua periodização. Isso não significa que você esteja sem treinos programados." onRetry={() => void refresh().catch(() => undefined)} retrying={isRefreshing} />
-      ) : data.schedule.length > 0 ? (
-        <View className="rounded-[24px] border border-line bg-white p-4">
-          {data.schedule.map((item, index) => {
-            const date = new Date(`${item.date}T00:00:00`);
-            const isToday = item.date === (() => {
-              const now = new Date();
-              return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-            })();
-            const isDone = data.executions.some((execution) => execution.data.slice(0, 10) === item.date && execution.fim);
-            const label = item.workouts.map((workout) => workout.name).join(" + ") || "Descanso";
-            return (
-              <View key={item.id} className={`flex-row items-center gap-3 py-3 ${index < data.schedule.length - 1 ? "border-b border-[#F0EEE8]" : ""}`}>
-                <View className={`h-11 w-11 items-center justify-center rounded-2xl ${isToday ? "bg-ink" : isDone ? "bg-lime" : "bg-[#F3F1EB]"}`}>
-                  <Text className={`text-[9px] font-bold ${isToday ? "text-lime" : "text-[#858A82]"}`}>{new Intl.DateTimeFormat("pt-BR", { weekday: "short" }).format(date).replace(".", "").toUpperCase()}</Text>
-                  <Text className={`text-[14px] font-black ${isToday ? "text-white" : "text-ink"}`}>{date.getDate()}</Text>
-                </View>
-                <View className="flex-1"><Text className="text-[12px] font-bold text-ink">{label}</Text><Text className="mt-0.5 text-[10px] text-muted">{isToday ? "Programado para hoje" : isDone ? "Sessão concluída" : item.workouts.length ? "Conforme sua periodização" : "Recuperação"}</Text></View>
-                {isDone ? <Check color="#647C4B" size={17} /> : isToday ? <Tag tone="lime">HOJE</Tag> : null}
-              </View>
-            );
-          })}
-        </View>
+      <SectionTitle action={data.periodization ? <Tag tone="lime">SEMANA {data.periodization.currentWeek} / {data.periodization.totalWeeks || "—"}</Tag> : undefined}>Sua programação</SectionTitle>
+      {isLoading && scheduleForMode.length === 0 ? <ScheduleSkeleton /> : scheduleForMode.length > 0 ? (
+        <WorkoutScheduleCalendar
+          schedule={scheduleForMode}
+          completedWorkoutKeys={completedWorkoutKeys}
+          dayNotes={dayNotes}
+          offline={offline}
+          onSaveNote={saveDayNote}
+          onOpenWorkout={openScheduledWorkout}
+        />
+      ) : agendaIndisponivel || fichaIndisponivel || offline ? (
+        <DataUnavailableNotice title={offline ? "Modo offline · agenda não disponível" : "Agenda indisponível"} detail={offline ? "A programação desta semana ainda não foi baixada neste aparelho. Conecte-se à internet para carregar os treinos e deixá-los disponíveis offline nas próximas aberturas." : "Não foi possível consultar sua periodização. Isso não significa que você esteja sem treinos programados."} onRetry={() => void refresh().catch(() => undefined)} retrying={isRefreshing} />
       ) : (
         <View className="rounded-[24px] border border-dashed border-line bg-white p-5">
           <Text className="text-[12px] font-extrabold text-ink">Nenhuma agenda disponível</Text>
@@ -65,17 +74,17 @@ export default function WorkoutsScreen() {
         </View>
       )}
 
-      <SectionTitle>Ficha atual <Text className="text-[11px] font-medium text-muted">· {data.workouts.length} sessões · {totalExercises} exercícios</Text></SectionTitle>
-      {isLoading && data.workouts.length === 0 ? (
+      <SectionTitle>Ficha atual <Text className="text-[11px] font-medium text-muted">· {workoutsForMode.length} sessões · {totalExercises} exercícios</Text></SectionTitle>
+      {isLoading && workoutsForMode.length === 0 ? (
         <WorkoutListSkeleton />
-      ) : error && data.workouts.length === 0 ? (
+      ) : error && workoutsForMode.length === 0 ? (
         <DataUnavailableNotice title="Ficha indisponível" detail={error} onRetry={() => void refresh().catch(() => undefined)} retrying={isRefreshing} />
-      ) : data.workouts.length > 0 ? (
-        data.workouts.map((workout, index) => {
+      ) : workoutsForMode.length > 0 ? (
+        workoutsForMode.map((workout, index) => {
           const isActive = activeSession?.workoutId === workout.id;
           return (
             <EnteringView key={workout.id} delay={index * 55}>
-            <MotionPressable onPress={() => router.push({ pathname: "/treino/[id]", params: { id: workout.id } })} className="mb-3 rounded-[24px] border border-line bg-white p-4 active:opacity-80">
+              <MotionPressable onPress={() => openScheduledWorkout(workout.id, scheduleForMode.find(day => day.workouts.some(item => item.id === workout.id))?.date ?? "")} className="mb-3 rounded-[24px] border border-line bg-white p-4 active:opacity-80">
               <View className="flex-row items-start gap-3">
                 <View className={`h-12 w-12 items-center justify-center rounded-2xl ${index % 3 === 0 ? "bg-[#E8EDDE]" : index % 3 === 1 ? "bg-[#EEE7DF]" : "bg-[#E6E9E7]"}`}><Dumbbell color="#27352A" size={21} /></View>
                 <View className="flex-1">
@@ -99,7 +108,7 @@ export default function WorkoutsScreen() {
           <Text className="mt-1 text-[10px] leading-4 text-muted">Quando seu personal publicar os treinos, eles aparecerão aqui automaticamente.</Text>
         </View>
       )}
-      {error && data.workouts.length > 0 ? <DataUnavailableNotice compact title="Não foi possível atualizar a ficha" detail="Exibindo os treinos carregados anteriormente." onRetry={() => void refresh().catch(() => undefined)} retrying={isRefreshing} /> : null}
+      {error && workoutsForMode.length > 0 ? <DataUnavailableNotice compact title="Não foi possível atualizar a ficha" detail="Exibindo os treinos carregados anteriormente." onRetry={() => void refresh().catch(() => undefined)} retrying={isRefreshing} /> : null}
 
       <SectionTitle action={<Tag>{completedThisMonth.length} sessões</Tag>}>Concluídos neste mês</SectionTitle>
       {completedThisMonth.length ? completedThisMonth.map((item, index) => (
@@ -122,8 +131,8 @@ export default function WorkoutsScreen() {
         </View>
       )}
 
-      {data.unavailableSections.includes("periodizacao") ? (
-        <DataUnavailableNotice compact title="Periodização não disponível" detail="As informações do ciclo e da semana não puderam ser carregadas." />
+      {agendaIndisponivel && (!offline || scheduleForMode.length === 0) ? (
+        <DataUnavailableNotice compact title={offline ? "Agenda offline limitada" : "Agenda parcialmente disponível"} detail={offline ? "A semana atual ainda não está totalmente disponível no aparelho." : "Alguns dias da periodização não puderam ser carregados. Atualize quando a conexão estiver estável."} />
       ) : data.periodization ? (
         <View className="mt-3 rounded-[22px] bg-ink p-5">
           <View className="flex-row items-center gap-2"><Repeat2 color="#C8EF73" size={16} /><Eyebrow light>PERIODIZAÇÃO</Eyebrow></View>

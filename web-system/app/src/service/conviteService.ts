@@ -2,6 +2,7 @@ import { apiPost, apiGet, apiDelete } from "./api";
 
 export interface ConvitePublico {
     valido: boolean;
+    motivoInvalidade?: "PERSONAL_DESATIVADO" | null;
     personalNome: string;
     apelido: string;
 }
@@ -23,6 +24,7 @@ export interface ConviteCriado extends Omit<ConviteResumo, "revogadoEm" | "ativo
 export interface ConvitesPersonalResumo {
     personalId: string;
     personalNome: string;
+    ativo: boolean;
     convitesCriados: number;
     pessoasRegistradas: number;
     cadastrosPendentes: number;
@@ -33,6 +35,7 @@ export interface ConvitesPersonalResumo {
         nome: string;
         email: string;
         statusCadastro: string;
+        contaAtiva: boolean;
         criadoEm: string;
         conviteApelido: string | null;
     }>;

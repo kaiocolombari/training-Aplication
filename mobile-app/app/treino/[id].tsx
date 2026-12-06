@@ -8,13 +8,41 @@ import { useWorkout } from "@/context/WorkoutContext";
 import { WorkoutDetailSkeleton } from "@/components/Skeletons";
 
 export default function WorkoutDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, date } = useLocalSearchParams<{ id: string; date?: string }>();
   const { data, isLoading, error, refresh } = useStudentData();
-  const { activeSession, beginWorkout } = useWorkout();
+  const { activeSession, completedHistory, beginWorkout } = useWorkout();
   const workout = data.workouts.find((item) => item.id === id);
+  const today = new Date();
+  const todayKey = today.getFullYear() + "-" + String(today.getMonth() + 1).padStart(2, "0") + "-" + String(today.getDate()).padStart(2, "0");
+  const requestedDateIsScheduled = Boolean(date && data.schedule.some(day => day.date === date && day.workouts.some(item => item.id === id)));
+  const scheduledDate = (requestedDateIsScheduled ? date : null) || data.schedule.find(day => day.workouts.some(item => item.id === id && day.date >= todayKey))?.date
+    || data.schedule.find(day => day.workouts.some(item => item.id === id))?.date
+    || "";
+  const isCurrentSession = activeSession?.workoutId === id;
+  const isCompleted = Boolean(scheduledDate && (
+    data.executions.some(item => item.treinoId === id && item.data.slice(0, 10) === scheduledDate && Boolean(item.fim))
+    || completedHistory.some(item => {
+      if (item.workoutId !== id) return false;
+      const finished = new Date(item.finishedAt);
+      const finishedDate = finished.getFullYear() + "-" + String(finished.getMonth() + 1).padStart(2, "0") + "-" + String(finished.getDate()).padStart(2, "0");
+      return finishedDate === scheduledDate;
+    })
+  ));
+  const canStartToday = scheduledDate === todayKey && !isCompleted;
 
   function start() {
     if (!workout) return;
+    if (!isCurrentSession && !canStartToday) {
+      const message = isCompleted
+        ? "Este treino já foi concluído nesta data. Parabéns! Volte amanhã para sua próxima sessão."
+        : scheduledDate > todayKey
+          ? "Este treino está programado para " + new Date(scheduledDate + "T12:00:00").toLocaleDateString("pt-BR") + ". Você poderá iniciá-lo nesse dia."
+          : scheduledDate
+            ? "Este dia já passou. Você pode consultar a prescrição, mas não iniciar uma nova sessão."
+            : "Este treino ainda não está associado a um dia da sua periodização.";
+      Alert.alert("Treino disponível para consulta", message);
+      return;
+    }
     if (workout.exercises.length === 0) {
       Alert.alert("Treino sem exercícios", "Seu personal ainda não adicionou exercícios a esta ficha.");
       return;
@@ -67,6 +95,7 @@ export default function WorkoutDetailScreen() {
         <Text className="mt-5 text-[32px] font-black tracking-[-1.2px] text-white">{workout.name}</Text>
         <Text className="mt-1 text-[12px] text-white/60">{workout.subtitle}</Text>
         <Text className="mt-5 text-[11px] font-semibold text-lime">{workout.focus}</Text>
+        {scheduledDate ? <Text className="mt-2 text-[9px] text-white/55">Programado para {new Date(scheduledDate + "T12:00:00").toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long" })}</Text> : null}
         <View className="mt-5 flex-row gap-5 border-t border-white/10 pt-4">
           <View className="flex-row items-center gap-2"><Clock3 color="#C8EF73" size={15} /><Text className="text-[11px] font-semibold text-white">{workout.duration > 0 ? `~${workout.duration} min` : "Duração não estimada"}</Text></View>
           <View className="flex-row items-center gap-2"><Dumbbell color="#C8EF73" size={15} /><Text className="text-[11px] font-semibold text-white">{workout.exercises.length} exercícios</Text></View>
@@ -101,7 +130,14 @@ export default function WorkoutDetailScreen() {
         <Text className="mt-2 text-[10px] leading-5 text-[#71776D]">O app conduz você exercício por exercício. Registre carga, repetições e RIR em cada série. Se precisar parar, salve o estado e continue depois do ponto em que parou.</Text>
       </View>
 
-      <View className="mb-6 mt-5"><PrimaryButton title={activeSession?.workoutId === workout.id ? "Continuar este treino" : "Iniciar sessão"} onPress={start} icon={<Play color="#17211B" size={17} fill="#17211B" />} /></View>
+      {!isCurrentSession && !canStartToday ? (
+        <View className="mt-4 rounded-[18px] border border-[#E7E2D6] bg-[#F7F5EF] p-4">
+          <Text className="text-[10px] font-extrabold text-ink">{isCompleted ? "Treino concluído" : scheduledDate > todayKey ? "Treino futuro" : "Treino anterior"}</Text>
+          <Text className="mt-1 text-[10px] leading-4 text-muted">{isCompleted ? "Você já registrou esta sessão. A próxima liberação acontece conforme o calendário da sua periodização." : "Você pode consultar exercícios e orientações, mas o início da sessão só é liberado no dia programado."}</Text>
+        </View>
+      ) : null}
+
+      <View className="mb-6 mt-5"><PrimaryButton title={isCurrentSession ? "Continuar este treino" : isCompleted ? "Treino concluído" : canStartToday ? "Iniciar sessão" : scheduledDate > todayKey ? "Disponível na data programada" : "Somente consulta"} onPress={start} disabled={!isCurrentSession && !canStartToday} icon={<Play color="#17211B" size={17} fill="#17211B" />} /></View>
     </AppScreen>
   );
 }

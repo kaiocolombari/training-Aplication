@@ -10,8 +10,8 @@ public sealed class RegistrarAlunoDTO
     [Required, EmailAddress, StringLength(254)]
     public string Email { get; set; } = string.Empty;
 
-    [StringLength(30)]
-    public string? Telefone { get; set; }
+    [Required, StringLength(30, MinimumLength = 10)]
+    public string Telefone { get; set; } = string.Empty;
 
     [Required, MinLength(8), StringLength(128)]
     public string Senha { get; set; } = string.Empty;

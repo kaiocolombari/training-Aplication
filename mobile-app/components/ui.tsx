@@ -15,6 +15,7 @@ import Animated, {
   withTiming,
 } from "react-native-reanimated";
 import { useStudentData } from "@/context/StudentDataContext";
+import { NetworkStatusBanner } from "@/components/NetworkStatusBanner";
 
 export function AppScreen({ children, className = "", scroll = true, refreshing = false, onRefresh }: { children: ReactNode; className?: string; scroll?: boolean; refreshing?: boolean; onRefresh?: () => void }) {
   const { refresh, isRefreshing } = useStudentData();
@@ -45,6 +46,7 @@ export function AppScreen({ children, className = "", scroll = true, refreshing 
 
   return (
     <SafeAreaView edges={["top"]} className={`flex-1 bg-canvas ${className}`}>
+      <NetworkStatusBanner />
       <Animated.View style={[{ flex: 1 }, screenStyle]}>
         {scroll ? <ScrollView showsVerticalScrollIndicator={false} refreshControl={<RefreshControl refreshing={isPullRefreshing} onRefresh={handleRefresh} tintColor="#526447" colors={["#526447"]} progressBackgroundColor="#FFFFFF" />} contentContainerClassName="px-5 pb-10">{children}</ScrollView> : children}
       </Animated.View>

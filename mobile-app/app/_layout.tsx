@@ -6,6 +6,7 @@ import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { useWorkout, WorkoutProvider } from "@/context/WorkoutContext";
 import { StudentDataProvider, useStudentData } from "@/context/StudentDataContext";
 import { ChatRealtimeProvider } from "@/context/ChatRealtimeContext";
+import { ConnectivityProvider } from "@/context/ConnectivityContext";
 import { configureNotificationPresentation, registerChatPushToken } from "@/services/notifications";
 import { AppBootSkeleton } from "@/components/Skeletons";
 import "../global.css";
@@ -20,14 +21,16 @@ export {
 export default function RootLayout() {
   return (
     <AuthProvider>
-      <WorkoutProvider>
-        <StudentDataProvider>
-          <ChatRealtimeProvider>
-            <StatusBar style="dark" />
-            <AppNavigator />
-          </ChatRealtimeProvider>
-        </StudentDataProvider>
-      </WorkoutProvider>
+      <ConnectivityProvider>
+        <WorkoutProvider>
+          <StudentDataProvider>
+            <ChatRealtimeProvider>
+              <StatusBar style="dark" />
+              <AppNavigator />
+            </ChatRealtimeProvider>
+          </StudentDataProvider>
+        </WorkoutProvider>
+      </ConnectivityProvider>
     </AuthProvider>
   );
 }

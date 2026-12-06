@@ -13,6 +13,7 @@ type ApiExercise = {
   treinoId: string;
   exercicio: string;
   exercicioCatalogoId?: string | null;
+  grupoMuscular?: string | null;
   videoUrl?: string | null;
   videoTitulo?: string | null;
   imagens?: Array<{ id: string; titulo: string; descricaoEtapa?: string | null; url: string; ordem: number }>;
@@ -214,7 +215,7 @@ function mapExercise(item: ApiExercise): ExercisePlan {
   return {
     id: item.id,
     name: item.exercicio,
-    muscle: "Grupo muscular não informado",
+    muscle: item.grupoMuscular?.trim() || "Grupo muscular não informado",
     sets: Math.max(0, item.series ?? 0),
     reps: item.repeticoes ? String(item.repeticoes) : "—",
     load: item.carga ?? 0,
@@ -284,6 +285,19 @@ async function dashboardSectionGet<T>(
   }
 }
 
+async function mapWithConcurrency<T, R>(items: T[], limit: number, mapper: (item: T) => Promise<R>) {
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (nextIndex < items.length) {
+      const index = nextIndex++;
+      results[index] = await mapper(items[index]);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
 export const studentService = {
   async getCatalogVersion(): Promise<string> {
     const result = await apiGet<{ version: string }>("/api/exercicios/catalogo/version");
@@ -293,14 +307,14 @@ export const studentService = {
   async getDashboard(alunoId: string): Promise<StudentDashboardData> {
     const unavailableSections = new Set<string>();
     const workoutRecords = await apiGet<ApiWorkout[]>("/api/treinos");
-    const workoutDetails = await Promise.all(workoutRecords.map(async (record) => {
+    const workoutDetails = await mapWithConcurrency(workoutRecords, 4, async (record) => {
       const [exerciseRecords, executions] = await Promise.all([
         apiGet<ApiExercise[]>(`/api/treinos/${record.id}/exercicios`),
         dashboardSectionGet<WorkoutExecution[]>(`/api/treinos/${record.id}/execucoes`, [], "execucoes", unavailableSections),
       ]);
       const exercises = [...exerciseRecords].sort((a, b) => (a.ordem ?? 0) - (b.ordem ?? 0)).map(mapExercise);
       return { record, plan: mapWorkout(record, exercises), executions };
-    }));
+    });
 
     const [periodizations, evaluations, volumeCycles, notifications, personals, feedbacks, feedbackPersonals] = await Promise.all([
       dashboardSectionGet<ApiPeriodization[]>(`/api/alunos/${alunoId}/periodizacoes`, [], "periodizacao", unavailableSections),
@@ -331,19 +345,19 @@ export const studentService = {
         totalWeeks: weeks.length,
       };
 
-      if (selectedWeek) {
-        const days = await dashboardSectionGet<ApiDay[]>(`/api/periodizacao-semanas/${selectedWeek.id}/dias`, [], "periodizacao", unavailableSections);
-        const planById = new Map(workoutDetails.map(({ record, plan }) => [record.id, plan]));
-        schedule = await Promise.all(days.map(async (day) => {
+      const planById = new Map(workoutDetails.map(({ record, plan }) => [record.id, plan]));
+      const schedulesByWeek = await mapWithConcurrency(weeks, 2, async (week) => {
+        const days = await dashboardSectionGet<ApiDay[]>(`/api/periodizacao-semanas/${week.id}/dias`, [], "periodizacao", unavailableSections);
+        return mapWithConcurrency(days, 4, async (day) => {
           const links = await dashboardSectionGet<ApiDayWorkout[]>(`/api/periodizacao-dias/${day.id}/treinos`, [], "periodizacao", unavailableSections);
           const workouts = [...links]
             .sort((a, b) => a.ordem - b.ordem)
             .map((link) => planById.get(link.treinoId))
             .filter((plan): plan is WorkoutPlan => Boolean(plan));
           return { id: day.id, date: day.data.slice(0, 10), dayOfWeek: day.diaSemana, workouts };
-        }));
-        schedule.sort((a, b) => a.date.localeCompare(b.date));
-      }
+        });
+      });
+      schedule = schedulesByWeek.flat().sort((a, b) => a.date.localeCompare(b.date));
     }
 
     const workouts = workoutDetails.map(({ record, plan }) => {

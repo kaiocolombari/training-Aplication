@@ -1,5 +1,5 @@
 import { Tabs } from "expo-router";
-import { CalendarDays, ChartNoAxesCombined, House, UserRound } from "lucide-react-native";
+import { Activity, CalendarDays, ChartNoAxesCombined, House, UserRound } from "lucide-react-native";
 import { useEffect } from "react";
 import type { ColorValue } from "react-native";
 import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
@@ -58,6 +58,13 @@ export default function TabLayout() {
         options={{
           title: "Evolução",
           tabBarIcon: ({ color, size, focused }) => <TabIcon icon={ChartNoAxesCombined} color={color} size={size} focused={focused} />,
+        }}
+      />
+      <Tabs.Screen
+        name="anatomia"
+        options={{
+          title: "Músculos",
+          tabBarIcon: ({ color, size, focused }) => <TabIcon icon={Activity} color={color} size={size} focused={focused} />,
         }}
       />
       <Tabs.Screen

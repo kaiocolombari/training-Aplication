@@ -4,6 +4,7 @@ import { ActivityIndicator, Alert, Text, View } from "react-native";
 
 import { AppScreen, EnteringView, Eyebrow, MetricCard, MotionPressable, ProgressTrack, SectionTitle, Tag } from "@/components/ui";
 import { useAuth } from "@/context/AuthContext";
+import { useConnectivity } from "@/context/ConnectivityContext";
 import { useStudentData } from "@/context/StudentDataContext";
 import { useWorkout } from "@/context/WorkoutContext";
 import { DataUnavailableNotice } from "@/components/DataUnavailableNotice";
@@ -15,19 +16,28 @@ function dateKey(date: Date) {
 }
 
 export default function HomeScreen() {
-  const { activeSession, completedSets, totalSets, beginWorkout } = useWorkout();
+  const { activeSession, completedSets, totalSets, beginWorkout, completedHistory, pendingSubmissionCount, isSyncingPendingSubmissions } = useWorkout();
   const { user } = useAuth();
+  const { status: networkStatus } = useConnectivity();
+  const offline = networkStatus === "offline";
   const { data, isLoading, isRefreshing, error, unreadNotifications, todayWorkout, refresh } = useStudentData();
   const agendaIndisponivel = data.unavailableSections.includes("periodizacao");
   const execucoesIndisponiveis = data.unavailableSections.includes("execucoes");
   const dashboardIndisponivel = Boolean(error) && data.workouts.length === 0 && data.schedule.length === 0 && data.evaluations.length === 0 && data.executions.length === 0;
   const hasSession = Boolean(activeSession);
   const showInitialSkeleton = isLoading && !hasSession && data.workouts.length === 0 && data.schedule.length === 0;
-  const activePlan = data.workouts.find((workout) => workout.id === activeSession?.workoutId) ?? todayWorkout;
-  const workoutName = activeSession?.workoutName ?? todayWorkout?.name ?? "Dia de recuperação";
   const progress = totalSets ? (completedSets / totalSets) * 100 : 0;
   const dateLabel = new Intl.DateTimeFormat("pt-BR", { weekday: "long", day: "2-digit", month: "long" }).format(new Date());
   const todayKey = dateKey(new Date());
+  const todaySchedule = data.schedule.find(day => day.date === todayKey);
+  const completedTodayIds = new Set([
+    ...data.executions.filter(item => item.fim && item.data.slice(0, 10) === todayKey).map(item => item.treinoId),
+    ...completedHistory.filter(item => dateKey(new Date(item.finishedAt)) === todayKey).map(item => item.workoutId),
+  ]);
+  const todayCompleted = Boolean(todaySchedule?.workouts.length && todaySchedule.workouts.every(workout => completedTodayIds.has(workout.id)));
+  const availableTodayWorkout = todaySchedule?.workouts.find(workout => !completedTodayIds.has(workout.id)) ?? (todaySchedule?.workouts.length ? null : todayWorkout);
+  const activePlan = data.workouts.find((workout) => workout.id === activeSession?.workoutId) ?? availableTodayWorkout;
+  const workoutName = activeSession?.workoutName ?? availableTodayWorkout?.name ?? "Dia de recuperação";
   const monday = new Date();
   monday.setDate(monday.getDate() - ((monday.getDay() + 6) % 7));
   const weekStart = dateKey(monday);
@@ -42,20 +52,28 @@ export default function HomeScreen() {
   }
 
   function openWorkout() {
-    if (!activeSession && (agendaIndisponivel || dashboardIndisponivel)) {
-      Alert.alert("Agenda indisponível", "Não foi possível consultar a periodização agora. Atualize os dados antes de iniciar um treino programado.");
+    if (!activeSession && todayCompleted) {
+      Alert.alert("Treino concluído", pendingSubmissionCount > 0
+        ? "Parabéns pelos treinos! Seus dados estão salvos neste aparelho e serão enviados quando a conexão estiver estável. Volte amanhã para mais."
+        : "Parabéns pelos treinos! Seus dados foram enviados. Volte amanhã para mais.");
       return;
     }
-    if (!activeSession && todayWorkout && todayWorkout.exercises.length === 0) {
+    if (!activeSession && (dashboardIndisponivel || (agendaIndisponivel && !availableTodayWorkout))) {
+      Alert.alert(offline ? "Modo offline" : "Agenda indisponível", offline
+        ? "Este treino ainda não foi baixado neste aparelho. Conecte-se à internet para carregar a programação da semana."
+        : "Não foi possível consultar a periodização agora. Atualize os dados antes de iniciar um treino programado.");
+      return;
+    }
+    if (!activeSession && availableTodayWorkout && availableTodayWorkout.exercises.length === 0) {
       Alert.alert("Treino sem exercícios", "Seu personal ainda não adicionou exercícios a esta ficha.");
       return;
     }
-    if (!activeSession && todayWorkout?.exercises.some((exercise) => exercise.prescriptionMissingFields?.includes("series"))) {
+    if (!activeSession && availableTodayWorkout?.exercises.some((exercise) => exercise.prescriptionMissingFields?.includes("series"))) {
       Alert.alert("Prescrição incompleta", "Há exercícios sem quantidade de séries cadastrada. Peça ao seu personal para completar a ficha antes de iniciar.");
       return;
     }
-    if (!activeSession && todayWorkout) beginWorkout(todayWorkout);
-    if (activeSession || todayWorkout) router.push("/execucao");
+    if (!activeSession && availableTodayWorkout) beginWorkout(availableTodayWorkout);
+    if (activeSession || availableTodayWorkout) router.push("/execucao");
     else Alert.alert("Nenhum treino programado", "Seu personal ainda não vinculou um treino para hoje. Confira a agenda ou fale com ele.");
   }
 
@@ -90,18 +108,18 @@ export default function HomeScreen() {
       {showInitialSkeleton ? <WorkoutLoadingCard /> : <View className="mt-7 overflow-hidden rounded-[28px] bg-ink p-6">
         <View className="absolute -right-10 -top-12 h-44 w-44 rounded-full border-[28px] border-white/[0.04]" />
         <View className="flex-row items-center justify-between">
-          <Tag tone="lime">{hasSession ? "TREINO EM ANDAMENTO" : agendaIndisponivel || dashboardIndisponivel ? "AGENDA INDISPONÍVEL" : todayWorkout ? "TREINO DE HOJE" : "AGENDA DE HOJE"}</Tag>
+          <Tag tone="lime">{hasSession ? "TREINO EM ANDAMENTO" : todayCompleted ? "DIA CONCLUÍDO" : (agendaIndisponivel && !availableTodayWorkout) || dashboardIndisponivel ? "AGENDA INDISPONÍVEL" : availableTodayWorkout ? "TREINO DE HOJE" : "AGENDA DE HOJE"}</Tag>
           <Sparkles color="#C8EF73" size={17} />
         </View>
-        <Text className="mt-5 text-[29px] font-black tracking-[-1px] text-white">{workoutName}</Text>
-        <Text className="mt-1 text-[12px] text-white/60">{hasSession ? "Continue de onde você parou" : agendaIndisponivel || dashboardIndisponivel ? "Não foi possível consultar o treino programado." : todayWorkout?.focus ?? "Hoje também faz parte da sua evolução."}</Text>
+        <Text className="mt-5 text-[29px] font-black tracking-[-1px] text-white">{todayCompleted && !hasSession ? "Dia concluído!" : workoutName}</Text>
+        <Text className="mt-1 text-[12px] leading-5 text-white/60">{hasSession ? "Continue de onde você parou" : todayCompleted ? pendingSubmissionCount > 0 || isSyncingPendingSubmissions ? "Parabéns! Sua sessão está salva e será enviada assim que a conexão estiver estável. Volte amanhã para mais." : "Parabéns pelos treinos! Seus dados foram enviados. Volte amanhã para mais." : (agendaIndisponivel && !availableTodayWorkout) || dashboardIndisponivel ? offline ? "Modo offline: o treino de hoje ainda não está disponível no cache deste aparelho." : "Não foi possível consultar o treino programado." : availableTodayWorkout?.focus ?? "Hoje também faz parte da sua evolução."}</Text>
         <View className="mt-5 flex-row items-center gap-5">
           <View className="flex-row items-center gap-1.5"><Clock3 color="#C8EF73" size={14} /><Text className="text-[11px] font-semibold text-white/80">{activePlan ? activePlan.duration > 0 ? `~${activePlan.duration} min` : "Duração não estimada" : "Sem duração"}</Text></View>
-          <View className="flex-row items-center gap-1.5"><Dumbbell color="#C8EF73" size={14} /><Text className="text-[11px] font-semibold text-white/80">{hasSession ? `${completedSets}/${totalSets} séries` : agendaIndisponivel || dashboardIndisponivel ? "Dados indisponíveis" : todayWorkout ? `${todayWorkout.exercises.length} exercícios` : "Descanso"}</Text></View>
+          <View className="flex-row items-center gap-1.5"><Dumbbell color="#C8EF73" size={14} /><Text className="text-[11px] font-semibold text-white/80">{hasSession ? `${completedSets}/${totalSets} séries` : (agendaIndisponivel && !availableTodayWorkout) || dashboardIndisponivel ? "Dados indisponíveis" : availableTodayWorkout ? `${availableTodayWorkout.exercises.length} exercícios` : "Descanso"}</Text></View>
         </View>
         {hasSession ? <View className="mt-5"><View className="mb-2 flex-row justify-between"><Text className="text-[10px] font-semibold text-white/60">Progresso da sessão</Text><Text className="text-[10px] font-bold text-lime">{Math.round(progress)}%</Text></View><ProgressTrack value={progress} dark /></View> : null}
-        <MotionPressable onPress={openWorkout} disabled={(isLoading || agendaIndisponivel || dashboardIndisponivel) && !hasSession} className={`mt-6 h-14 flex-row items-center justify-center gap-2 rounded-2xl bg-lime active:opacity-80 ${(isLoading || agendaIndisponivel || dashboardIndisponivel) && !hasSession ? "opacity-60" : ""}`}>
-          {isLoading && !hasSession ? <ActivityIndicator color="#17211B" /> : <><Play color="#17211B" size={17} fill="#17211B" /><Text className="text-[13px] font-extrabold text-ink">{hasSession ? "Continuar treino" : agendaIndisponivel || dashboardIndisponivel ? "Agenda indisponível" : todayWorkout ? "Começar treino" : "Ver planejamento"}</Text><ArrowRight color="#17211B" size={17} /></>}
+        <MotionPressable onPress={openWorkout} disabled={((isLoading || (agendaIndisponivel && !availableTodayWorkout) || dashboardIndisponivel) && !hasSession) || (todayCompleted && !hasSession)} className={`mt-6 h-14 flex-row items-center justify-center gap-2 rounded-2xl bg-lime active:opacity-80 ${((isLoading || (agendaIndisponivel && !availableTodayWorkout) || dashboardIndisponivel) && !hasSession) || (todayCompleted && !hasSession) ? "opacity-60" : ""}`}>
+          {isLoading && !hasSession ? <ActivityIndicator color="#17211B" /> : <><Play color="#17211B" size={17} fill="#17211B" /><Text className="text-[13px] font-extrabold text-ink">{hasSession ? "Continuar treino" : todayCompleted ? "Treino concluído" : agendaIndisponivel && !availableTodayWorkout || dashboardIndisponivel ? "Agenda indisponível" : availableTodayWorkout ? "Começar treino" : "Ver planejamento"}</Text><ArrowRight color="#17211B" size={17} /></>}
         </MotionPressable>
       </View>}
 
