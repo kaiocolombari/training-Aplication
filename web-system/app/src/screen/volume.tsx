@@ -1,37 +1,12 @@
 import { useState } from "react";
 import { useAvaliacao } from "../context/avaliacaoContext";
 import { FaSearch, FaRegTrashAlt, FaTrashAlt, FaRunning } from "react-icons/fa";
+import { gruposMusculares } from "../interface/gruposMusculares";
 
-const regioesMusculares = [
-    {
-        titulo: "Braços",
-        ids: ["biceps", "triceps"],
-    },
-    {
-        titulo: "Costas",
-        ids: ["costasUpper", "costasLower", "lombar"],
-    },
-    {
-        titulo: "Peitoral",
-        ids: ["clavicular", "esterocostal"],
-    },
-    {
-        titulo: "Ombros",
-        ids: ["deltoideAnterior", "deltoideLateral", "deltoidePosterior"],
-    },
-    {
-        titulo: "Perna",
-        ids: ["adutores", "posteriores", "vastos", "retoFemoral"],
-    },
-    {
-        titulo: "Glúteos",
-        ids: ["gluteoMaximo", "gluteoMedio", "gluteoMinimo"],
-    },
-    {
-        titulo: "Complementares",
-        ids: ["antebraco", "panturrilhas", "abdomen"],
-    },
-];
+const regioesMusculares = [...new Set(gruposMusculares.map(grupo => grupo.regiao).filter((regiao): regiao is string => Boolean(regiao)))].map(titulo => ({
+    titulo,
+    ids: gruposMusculares.filter(grupo => grupo.regiao === titulo).map(grupo => grupo.id),
+}));
 
 function calcularTotalGrupo(grupo: any) {
     return Number(grupo?.seriesDiretas || 0) + Number(grupo?.seriesLivres || 0);
@@ -802,9 +777,9 @@ export default function Volume() {
                             <div
                                 className="
                                 grid
-                                grid-cols-[1fr_90px_90px_70px]
-                                gap-2
-                                px-5
+                    grid-cols-[minmax(0,1fr)_minmax(58px,76px)_minmax(58px,76px)_minmax(42px,54px)]
+                    gap-1.5
+                    px-3 sm:px-5
                                 pt-4
                                 pb-2
                             "
@@ -873,16 +848,16 @@ export default function Volume() {
                                     return (
                                         <div
                                             key={`${semanaAtual}-${grupo.id}`}
-                                            className="
+                                    className="
                                                 grid
-                                                grid-cols-[1fr_90px_90px_70px]
+                                                grid-cols-[minmax(0,1fr)_minmax(58px,76px)_minmax(58px,76px)_minmax(42px,54px)]
                                                 items-center
-                                                gap-2
+                                                gap-1.5
                                                 rounded-xl
                                                 border
                                                 border-[var(--border)]
                                                 bg-[var(--surface-secondary)]
-                                                px-3
+                                                px-2 sm:px-3
                                                 py-2
                                                 transition-colors
                                                 hover:border-[var(--border-strong)]
@@ -891,7 +866,7 @@ export default function Volume() {
                                         >
                                             <span
                                                 className="
-                                                text-sm
+                                                min-w-0 break-words text-[10px] sm:text-sm
                                                 font-bold
                                                 uppercase
                                                 tracking-wide
@@ -906,6 +881,7 @@ export default function Volume() {
                                                 min={0}
                                                 className="
                                                     h-10
+                                                    min-w-0
                                                     w-full
                                                     rounded-lg
                                                     border
@@ -939,6 +915,7 @@ export default function Volume() {
                                                 min={0}
                                                 className="
                                                     h-10
+                                                    min-w-0
                                                     w-full
                                                     rounded-lg
                                                     border

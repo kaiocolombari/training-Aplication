@@ -14,6 +14,7 @@
   --green-2: #334d3a;
   --lime: #c7f36b;
   --sage: #78927e;
+  --surface-soft: #f7f9f4;
   --shadow: 0 8px 28px rgba(34, 49, 36, .045);
 }
 
@@ -305,3 +306,103 @@ button:disabled { cursor: not-allowed; opacity: .55; }
 .modal-backdrop { position: fixed; inset: 0; z-index: 20; background: #17241dc4; backdrop-filter: blur(6px); display: grid; place-items: center; padding: 20px; }.connect-modal { width: min(440px, 100%); border-radius: 15px; background: #fff; box-shadow: 0 25px 90px #08150d55; padding: 25px; display: flex; flex-direction: column; gap: 12px; }.modal-heading { display: flex; justify-content: space-between; align-items: center; margin-bottom: 5px; }.connect-modal h2 { color: #29382c; font: 800 22px Manrope; letter-spacing: -.7px; margin: -5px 0 0; }.connect-modal > p { color: #8f998e; font-size: 10px; line-height: 1.6; margin: -5px 0 4px; }.connect-modal > label:not(.terms-check) { display: flex; flex-direction: column; gap: 6px; color: #778375; font-size: 9px; }.connect-modal input:not([type=checkbox]) { width: 100%; border: 1px solid #e4e9e0; border-radius: 7px; padding: 10px 11px; color: #465447; outline: none; font-size: 10px; }.connect-modal input:focus { border-color: #a8c77a; box-shadow: 0 0 0 3px #c7f36b24; }.terms-check { display: flex; align-items: flex-start; gap: 8px; color: #8e998d; font-size: 8px; line-height: 1.5; margin: 2px 0 4px; }.terms-check input { accent-color: #6e9251; margin: 1px 0 0; }.modal-footnote { display: flex; align-items: center; justify-content: center; gap: 6px; color: #a2aa9f; font-size: 8px; margin-top: 2px; }
 @media (max-width: 1320px) { .sidebar { width: 224px; flex-basis: 224px; }.content-scroll { padding-left: 26px; padding-right: 26px; }.topbar { padding: 0 26px; }.statusbar { padding: 0 26px; }.dashboard-grid { grid-template-columns: minmax(0, 1.5fr) minmax(310px, .9fr); }.hero-visual { right: 7%; }.metric-card { padding: 13px; } }
 @media (max-width: 1160px) { body { min-width: 980px; }.sidebar { width: 205px; flex-basis: 205px; }.hero-visual { opacity: .7; right: 2%; }.metric-grid { grid-template-columns: repeat(2, 1fr); }.dashboard-grid { grid-template-columns: 1fr 1fr; }.hero-card { grid-column: 1 / -1; }.performance-panel { grid-column: 1 / -1; }.distribution-panel { grid-column: 1; }.athletes-panel { grid-column: 1 / -1; }.quick-actions { grid-column: 1 / -1; grid-row: auto; }.quick-grid { display: grid; grid-template-columns: repeat(3, 1fr); }.athlete-workspace-layout { grid-template-columns: 230px minmax(0, 1fr); }.studio-layout, .assessment-layout, .library-layout { grid-template-columns: 1fr; }.studio-aside { display: grid; grid-template-columns: 1fr 1fr; }.assessment-aside { display: grid; grid-template-columns: 1fr 1fr; }.library-aside { grid-column: 1; } }
+
+.global-student-picker, .theme-picker { display: flex; align-items: center; gap: 7px; min-height: 34px; border: 1px solid var(--line); border-radius: 9px; padding: 0 9px; color: var(--muted); background: var(--paper); }
+.global-student-picker select, .theme-picker { max-width: 190px; color: var(--ink); font-size: 11px; }
+.global-student-picker select { min-width: 125px; border: 0; outline: 0; background: transparent; }
+.theme-picker { cursor: pointer; }
+.anatomy-student-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 16px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 11px; background: var(--surface-soft); color: var(--sage); }
+.anatomy-student-bar label { display: flex; align-items: center; gap: 9px; color: var(--muted); font-size: 11px; font-weight: 650; }
+.anatomy-student-bar select { min-width: 220px; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; background: var(--paper); color: var(--ink); }
+.anatomy-student-bar > span { margin-left: auto; color: var(--muted); font-size: 10px; }
+.anatomy-viewport { background: radial-gradient(ellipse at 50% 34%, #f8fbf6 0, #e8efe8 66%, #dfe8e1 100%); }
+.anatomy-viewport canvas { touch-action: pan-y; }
+.anatomy-render-error { position: absolute; inset: 50% 24px auto; z-index: 2; transform: translateY(-50%); max-width: 420px; margin: auto; padding: 18px; border: 1px solid #d7a56b; border-radius: 12px; background: #fff8eb; color: #78552e; font-size: 12px; line-height: 1.6; text-align: center; }
+.anatomy-controls { background: var(--surface-soft); }
+.anatomy-muscle-list button { color: var(--muted); background: var(--paper); }
+.login-backdrop { z-index: 100; background: radial-gradient(ellipse at 18% 15%, #405d43 0, transparent 38%), radial-gradient(ellipse at 85% 82%, #304b3a 0, transparent 36%), #101b14f5; backdrop-filter: blur(14px); }
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #e7eee7;
+  --muted: #a1afa3;
+  --line: #34443a;
+  --paper: #202d25;
+  --canvas: #141e18;
+  --green: #b6d58e;
+  --green-2: #9dbd7d;
+  --sage: #9db49d;
+  --surface-soft: #26352b;
+  --shadow: 0 10px 32px rgba(0, 0, 0, .22);
+}
+:root[data-theme="dark"] body, :root[data-theme="dark"] .app-shell, :root[data-theme="dark"] .main-panel { background: var(--canvas); color: var(--ink); }
+:root[data-theme="dark"] .topbar, :root[data-theme="dark"] .statusbar, :root[data-theme="dark"] .panel, :root[data-theme="dark"] .connect-modal, :root[data-theme="dark"] .settings-main, :root[data-theme="dark"] .detail-card { background: var(--paper); color: var(--ink); border-color: var(--line); }
+:root[data-theme="dark"] .page-heading h1, :root[data-theme="dark"] .panel h2, :root[data-theme="dark"] .panel h3, :root[data-theme="dark"] .panel h4, :root[data-theme="dark"] .profile-identity h2, :root[data-theme="dark"] .connect-modal h2 { color: var(--ink); }
+:root[data-theme="dark"] .page-heading p, :root[data-theme="dark"] .panel p, :root[data-theme="dark"] .muted-copy, :root[data-theme="dark"] .panel small { color: var(--muted); }
+:root[data-theme="dark"] input, :root[data-theme="dark"] select, :root[data-theme="dark"] textarea, :root[data-theme="dark"] .search-field, :root[data-theme="dark"] .exercise-table-row, :root[data-theme="dark"] .microcycle-day, :root[data-theme="dark"] .performance-kpis > div { background: #1a2820; color: var(--ink); border-color: var(--line); }
+:root[data-theme="dark"] .global-student-picker, :root[data-theme="dark"] .theme-picker, :root[data-theme="dark"] .anatomy-student-bar, :root[data-theme="dark"] .anatomy-controls { background: var(--paper); border-color: var(--line); }
+:root[data-theme="dark"] .anatomy-viewport { background: radial-gradient(ellipse at 50% 34%, #35483a 0, #24362b 68%, #1b2a21 100%); border-color: var(--line); }
+:root[data-theme="dark"] .anatomy-hint { color: #d8e5d7; background: #1d2d23e8; border-color: #506452; }
+:root[data-theme="dark"] .anatomy-render-error { color: #f4d9af; background: #3d3020; border-color: #8d7047; }
+:root[data-theme="dark"] .anatomy-muscle-list button { color: var(--muted); background: #1b2a21; }
+:root[data-theme="dark"] .anatomy-muscle-list button.active { color: #e8f4d8; background: #354b32; border-color: #718d55; }
+:root[data-theme="dark"] .connect-modal > p, :root[data-theme="dark"] .connect-modal > label:not(.terms-check), :root[data-theme="dark"] .terms-check { color: var(--muted); }
+:root[data-theme="dark"] .modal-footnote { color: #a1b0a4; }
+
+/* Anatomia 3D com o GLB anatômico real e leitura de volume por grupo. */
+.anatomy-workspace { grid-template-columns: minmax(0, 1.35fr) minmax(280px, .65fr); align-items: start; }
+.anatomy-viewport { min-width: 0; min-height: 0; overflow: visible; border: 0; background: transparent; }
+.muscle-viewer-3d { position: relative; width: 100%; height: 460px; min-height: 360px; overflow: hidden; border: 1px solid #53685b; border-radius: 13px; background: radial-gradient(ellipse at center, #43554a 0, #26352f 72%); }
+.muscle-viewer-3d canvas { display: block; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+.muscle-viewer-3d canvas:active { cursor: grabbing; }
+.anatomy-filter-row { position:absolute; top:10px; left:10px; z-index:2; display:flex; flex-wrap:wrap; gap:6px; }
+.anatomy-filter-row label { display:flex; align-items:center; gap:5px; padding:6px 8px; border:1px solid #ffffff30; border-radius:8px; background:#101b16b8; color:#f1f5f0; font-size:9px; font-weight:700; backdrop-filter:blur(8px); }
+.anatomy-filter-row select { max-width:105px; border:0; outline:0; background:transparent; color:inherit; font-size:9px; }
+.anatomy-filter-row option { color:#1c2a21; }
+.anatomy-synergy-toggle { position:absolute; top:10px; right:10px; z-index:2; padding:7px 9px; border:1px solid #ffffff35; border-radius:9px; background:#101b16b8; color:#e8eee8; font-size:9px; font-weight:700; backdrop-filter:blur(8px); }
+.anatomy-synergy-toggle.active { border-color:#9bc57a; background:#dcecc7; color:#253b23; }
+.muscle-viewer-selected-structure { position:absolute; bottom:31px; left:10px; z-index:2; max-width:70%; overflow:hidden; padding:5px 8px; border-radius:7px; background:#101b16b8; color:#f1f5f0; font-size:9px; text-overflow:ellipsis; white-space:nowrap; backdrop-filter:blur(8px); }
+.muscle-viewer-hint { position: absolute; right: 0; bottom: 11px; left: 0; color: #ffffffa8; font-size: 10px; text-align: center; pointer-events: none; }
+.anatomy-mode-switch { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.anatomy-mode-switch button { border: 1px solid var(--line); border-radius: 20px; background: var(--surface-soft); color: var(--muted); padding: 8px 11px; font-size: 10px; font-weight: 650; }
+.anatomy-mode-switch button.active { border-color: #8aa56a; background: #eaf1df; color: #405a32; }
+.anatomy-legend { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 10px 2px; color: var(--muted); font-size: 10px; }
+.anatomy-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.heat-scale { display: inline-block; width: 110px; height: 9px; border-radius: 20px; background: linear-gradient(90deg, #fecaca, #ef4444, #991b1b); }
+.legend-dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; }
+.legend-dot.covered { background: #bbf7d0; }
+.legend-dot.selected { background: #2563eb; }
+.anatomy-muscle-list { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 10px; }
+.anatomy-muscle-list button { justify-content: space-between; gap: 8px; border-color: var(--line); padding: 9px; }
+.anatomy-muscle-list button span { width: auto; height: auto; background: transparent; color: inherit; font-size: 10px; }
+.anatomy-muscle-list button small { color: var(--muted); font-size: 8px; white-space: nowrap; }
+.anatomy-muscle-list button.active small { color: inherit; opacity: .75; }
+.anatomy-controls { min-height: 460px; }
+.anatomy-volume-summary { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.anatomy-volume-summary > div { padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); }
+.anatomy-volume-summary small, .anatomy-volume-summary strong { display: block; }
+.anatomy-volume-summary small { color: var(--muted); font-size: 9px; }
+.anatomy-volume-summary strong { margin-top: 4px; color: var(--ink); font-size: 20px; }
+.anatomy-clear-filter { border: 1px solid var(--line); border-radius: 8px; background: var(--paper); color: var(--ink); padding: 9px 11px; font-size: 10px; font-weight: 650; }
+.anatomy-clear-filter:disabled { opacity: .4; cursor: not-allowed; }
+.anatomy-prescription-heading { display: grid; gap: 5px; padding-top: 8px; }
+.anatomy-prescription-heading > strong { color: var(--ink); font-size: 12px; }
+.anatomy-prescription-list { display: grid; gap: 7px; max-height: 340px; overflow: auto; }
+.anatomy-prescription-list article { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); }
+.anatomy-prescription-list article > div { min-width: 0; }
+.anatomy-prescription-list strong, .anatomy-prescription-list small { display: block; }
+.anatomy-prescription-list strong { color: var(--ink); font-size: 10px; }
+.anatomy-prescription-list small { margin-top: 3px; color: var(--muted); font-size: 9px; }
+.anatomy-prescription-list article > span { flex: 0 0 auto; color: var(--muted); font-size: 9px; }
+.anatomy-tendon-note { display:flex; flex-direction:column; gap:5px; margin-top:10px; padding:13px; border:1px solid #d9c6a3; border-radius:11px; background:#f7f0e4; color:#57452b; }
+.anatomy-tendon-note strong { font-size:11px; }
+.anatomy-tendon-note span { font-size:10px; font-weight:700; }
+.anatomy-tendon-note small { font-size:9px; line-height:1.55; color:#806b4b; }
+:root[data-theme="dark"] .anatomy-mode-switch button.active { background: #354b32; color: #e8f4d8; border-color: #718d55; }
+:root[data-theme="dark"] .anatomy-volume-summary > div, :root[data-theme="dark"] .anatomy-prescription-list article { background: #1b2a21; }
+:root[data-theme="dark"] .anatomy-tendon-note { background:#302b21; border-color:#6f5c3d; color:#f0dfc2; }
+:root[data-theme="dark"] .anatomy-tendon-note small { color:#c7b18d; }
+@media (max-width: 900px) { .anatomy-workspace { grid-template-columns: 1fr; } .anatomy-controls { min-height: 0; } }
+@media (max-width: 560px) { .muscle-viewer-3d { height: 390px; } .anatomy-muscle-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+@media (max-width: 1280px) { .global-student-picker select { min-width: 95px; max-width: 130px; } .theme-picker { max-width: 115px; } }

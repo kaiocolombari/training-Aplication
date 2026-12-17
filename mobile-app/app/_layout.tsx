@@ -2,6 +2,7 @@ import { router, Stack, usePathname, useSegments } from "expo-router";
 import { useEffect, useRef } from "react";
 import * as Notifications from "expo-notifications";
 import { StatusBar } from "expo-status-bar";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { useWorkout, WorkoutProvider } from "@/context/WorkoutContext";
 import { StudentDataProvider, useStudentData } from "@/context/StudentDataContext";
@@ -20,18 +21,20 @@ export {
 
 export default function RootLayout() {
   return (
-    <AuthProvider>
-      <ConnectivityProvider>
-        <WorkoutProvider>
-          <StudentDataProvider>
-            <ChatRealtimeProvider>
-              <StatusBar style="dark" />
-              <AppNavigator />
-            </ChatRealtimeProvider>
-          </StudentDataProvider>
-        </WorkoutProvider>
-      </ConnectivityProvider>
-    </AuthProvider>
+    <SafeAreaProvider>
+      <AuthProvider>
+        <ConnectivityProvider>
+          <WorkoutProvider>
+            <StudentDataProvider>
+              <ChatRealtimeProvider>
+                <StatusBar style="dark" />
+                <AppNavigator />
+              </ChatRealtimeProvider>
+            </StudentDataProvider>
+          </WorkoutProvider>
+        </ConnectivityProvider>
+      </AuthProvider>
+    </SafeAreaProvider>
   );
 }
 

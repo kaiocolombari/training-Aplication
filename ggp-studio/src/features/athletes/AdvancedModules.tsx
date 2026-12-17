@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { CalendarDays, Dumbbell, Plus } from "lucide-react";
-import { desktopApi } from "./api";
-import type { Assessment, MuscleGroup, Periodization, SessionUser, Student, Workout } from "./types";
+import { desktopApi } from "../../shared/api/desktopApi";
+import type { Assessment, MuscleGroup, Periodization, SessionUser, Student, Workout } from "../../shared/domain/types";
 
 type Row = Record<string, unknown>;
 const rows = <T,>(value: unknown): T[] => Array.isArray(value) ? value as T[] : value && typeof value === "object" ? Object.values(value as Row).find(Array.isArray) as T[] ?? [] : [];

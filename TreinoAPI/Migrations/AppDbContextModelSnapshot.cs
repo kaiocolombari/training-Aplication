@@ -540,6 +540,9 @@ namespace TreinoAPI.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
+                    b.Property<string>("TokenProtegido")
+                        .HasColumnType("text");
+
                     b.Property<int>("Utilizacoes")
                         .HasColumnType("integer");
 
@@ -1465,6 +1468,8 @@ namespace TreinoAPI.Migrations
 
                     b.HasIndex("UsuarioId", "CriadoEm");
 
+                    b.HasIndex("RecursoId", "CriadoEm", "Id");
+
                     b.ToTable("RegistrosAuditoria");
                 });
 
@@ -1983,6 +1988,23 @@ namespace TreinoAPI.Migrations
                     b.HasIndex("TreinoExercicioId");
 
                     b.ToTable("TreinoExercicioVariacoes");
+                });
+
+            modelBuilder.Entity("TreinoAPI.Model.TreinoGrupoMuscular", b =>
+                {
+                    b.Property<Guid>("TreinoId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("GrupoMuscularId")
+                        .HasMaxLength(40)
+                        .HasColumnType("character varying(40)");
+
+                    b.Property<DateTime>("CriadoEmUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("TreinoId", "GrupoMuscularId");
+
+                    b.ToTable("TreinoGruposMusculares");
                 });
 
             modelBuilder.Entity("TreinoAPI.Model.TreinoVolumeCiclo", b =>
@@ -2794,6 +2816,15 @@ namespace TreinoAPI.Migrations
                         .IsRequired();
 
                     b.Navigation("TreinoExercicio");
+                });
+
+            modelBuilder.Entity("TreinoAPI.Model.TreinoGrupoMuscular", b =>
+                {
+                    b.HasOne("TreinoAPI.Model.Treino", null)
+                        .WithMany()
+                        .HasForeignKey("TreinoId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("TreinoAPI.Model.TreinoVolumeCiclo", b =>

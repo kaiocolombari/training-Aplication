@@ -6,9 +6,26 @@ import type { ExecucaoExercicio } from "../interface/execucaoExercicio";
 import type Serie from "../interface/interfaceSeriesRIR";
 import type { VolumeMuscular } from "../interface/interfaceVolume";
 import type { VolumeSemanal } from "../interface/interfaceVolumeSemanal";
+import { gruposMusculares } from "../interface/gruposMusculares";
+import { normalizeMuscleGroupIds } from "./muscleGroups";
 import { apiDelete, apiGet, apiPatch, apiPost, apiPut } from "./api";
 
 let filaSalvarFicha: Promise<void> = Promise.resolve();
+let gruposMuscularesCache: GrupoApi[] | null = null;
+let gruposMuscularesRequest: Promise<GrupoApi[]> | null = null;
+
+function listarGruposMuscularesApi() {
+    if (gruposMuscularesCache) return Promise.resolve(gruposMuscularesCache);
+    if (!gruposMuscularesRequest) {
+        gruposMuscularesRequest = apiGet<GrupoApi[]>("/api/grupos-musculares")
+            .then(grupos => {
+                gruposMuscularesCache = grupos;
+                return grupos;
+            })
+            .finally(() => { gruposMuscularesRequest = null; });
+    }
+    return gruposMuscularesRequest;
+}
 
 function enfileirarSalvarFicha<T>(operacao: () => Promise<T>): Promise<T> {
     const resultado = filaSalvarFicha.then(operacao, operacao);
@@ -129,9 +146,80 @@ const valor = (input: number | string | null | undefined) =>
 
 const numero = (input: string | number | null | undefined): number | null => {
     if (input === null || input === undefined || String(input).trim() === "") return null;
-    const parsed = Number(input);
+    if (typeof input === "number") return Number.isFinite(input) ? input : null;
+
+    const texto = input.trim().replace(/\s/g, "");
+    const normalizado = texto.includes(",")
+        ? texto.includes(".")
+            ? texto.replace(/\./g, "").replace(",", ".")
+            : texto.replace(",", ".")
+        : texto;
+    const parsed = Number(normalizado);
     return Number.isFinite(parsed) ? parsed : null;
 };
+
+const intervaloParaSegundos = (input: string | number | null | undefined): number | null => {
+    if (input === null || input === undefined || String(input).trim() === "") return null;
+    if (typeof input === "number") {
+        return Number.isInteger(input) && input >= 0 && input <= 3600 ? input : null;
+    }
+
+    const texto = input
+        .trim()
+        .toLocaleLowerCase("pt-BR")
+        .normalize("NFD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .replace(/\s+/g, " ");
+    const relogio = texto.match(/^(\d+):(\d{1,2})$/);
+    if (relogio) {
+        const total = Number(relogio[1]) * 60 + Number(relogio[2]);
+        return Number(relogio[2]) < 60 && total <= 3600 ? total : null;
+    }
+
+    const minutosEncontrados = [...texto.matchAll(/(\d+(?:[.,]\d+)?)\s*min(?:uto)?s?/g)];
+    const segundosEncontrados = [...texto.matchAll(/(\d+(?:[.,]\d+)?)\s*seg(?:undo)?s?/g)];
+    if (minutosEncontrados.length || segundosEncontrados.length) {
+        const minutos = minutosEncontrados.reduce((total, item) => total + (numero(item[1]) ?? 0), 0);
+        const segundos = segundosEncontrados.reduce((total, item) => total + (numero(item[1]) ?? 0), 0);
+        const total = Math.round(minutos * 60 + segundos);
+        return Number.isInteger(total) && total >= 0 && total <= 3600 ? total : null;
+    }
+
+    const somenteSegundos = numero(texto);
+    return somenteSegundos !== null && Number.isInteger(somenteSegundos) && somenteSegundos >= 0 && somenteSegundos <= 3600
+        ? somenteSegundos
+        : null;
+};
+
+const formatarIntervalo = (input: number | string | null | undefined) => {
+    if (input === null || input === undefined || String(input).trim() === "") return "";
+    const segundos = Number(input);
+    if (!Number.isInteger(segundos) || segundos < 0) return String(input);
+    const minutos = Math.floor(segundos / 60);
+    const resto = segundos % 60;
+    if (minutos && resto) return `${minutos} min e ${resto} seg`;
+    if (minutos) return minutos === 1 ? "1 min" : `${minutos} mins`;
+    return `${segundos} segundos`;
+};
+
+function validarIntervalosPrescricao(dados: Avaliacao) {
+    for (const treino of dados.treino.filter(item => item.nome.trim().length >= 2)) {
+        for (const exercicio of treino.exercicios.filter(item => item.exercicio.trim().length >= 2)) {
+            const variacoesValidas = (exercicio.variacoes ?? []).filter(
+                item => item.exercicio.trim().length >= 2,
+            );
+            const itens = [exercicio, ...variacoesValidas];
+            for (const item of itens) {
+                if (!item.intervalo?.trim()) continue;
+                if (intervaloParaSegundos(item.intervalo) === null) {
+                    throw new Error(
+                        `Intervalo inválido em "${item.exercicio || exercicio.exercicio || treino.nome}". Use segundos ou formatos como "2 min" e "1 min e 30 seg" (máximo de 60 minutos).`,
+                    );
+                }
+            }
+        }
+    }
+}
 
 const idadeAtual = (dataNascimento?: string | null) => {
     if (!dataNascimento) return "";
@@ -322,7 +410,7 @@ export function mapearCadastroParaAvaliacao(cadastro: CadastroCompletoApi, grupo
                         exercicio: item.exercicio,
                         series: valor(item.series),
                         repeticoes: valor(item.repeticoes),
-                        intervalo: valor(item.intervalo),
+                        intervalo: formatarIntervalo(item.intervalo),
                         carga: valor(item.carga),
                         rirMax: valor(item.rirMax),
                         observacoes: item.observacoes ?? "",
@@ -331,7 +419,7 @@ export function mapearCadastroParaAvaliacao(cadastro: CadastroCompletoApi, grupo
                             exercicio: variation.exercicio,
                             series: valor(variation.series),
                             repeticoes: valor(variation.repeticoes),
-                            intervalo: valor(variation.intervalo),
+                            intervalo: formatarIntervalo(variation.intervalo),
                             carga: valor(variation.carga),
                             rirMax: valor(variation.rirMax),
                             observacoes: variation.observacoes ?? "",
@@ -397,15 +485,16 @@ export function mapearCadastroParaAvaliacao(cadastro: CadastroCompletoApi, grupo
                 : dados.periodizacao.semanas,
         };
 
-        const gruposById = new Map(grupos.map(group => [group.id, group.nome]));
+        const grupoApiIdPorGrupo = new Map<string, string>();
+        grupos.forEach(group => normalizeMuscleGroupIds([group.nome]).forEach(id => grupoApiIdPorGrupo.set(id, group.id)));
         dados.volume = semanas.length > 0 ? semanas.map(semana => {
             const volumes = cadastro.volumesSemanais.filter(item => item.periodizacaoSemanaId === semana.id);
             const volumeByGroup = new Map(volumes.map(item => [item.grupoMuscularId, item]));
-            const groups: VolumeMuscular[] = grupos.map(group => {
-                const volume = volumeByGroup.get(group.id);
+            const groups: VolumeMuscular[] = gruposMusculares.map(group => {
+                const apiGroupId = grupoApiIdPorGrupo.get(group.id);
+                const volume = apiGroupId ? volumeByGroup.get(apiGroupId) : undefined;
                 return {
-                    id: group.id,
-                    grupo: gruposById.get(group.id) ?? group.nome,
+                    ...group,
                     seriesDiretas: volume?.seriesDiretas ?? 0,
                     seriesLivres: volume?.seriesLivres ?? 0,
                 };
@@ -413,9 +502,8 @@ export function mapearCadastroParaAvaliacao(cadastro: CadastroCompletoApi, grupo
             return { semana: semana.numero, grupos: groups } satisfies VolumeSemanal;
         }) : dados.periodizacao.semanas.map(semana => ({
             semana: semana.numero,
-            grupos: grupos.map(group => ({
-                id: group.id,
-                grupo: gruposById.get(group.id) ?? group.nome,
+            grupos: gruposMusculares.map(group => ({
+                ...group,
                 seriesDiretas: 0,
                 seriesLivres: 0,
             })),
@@ -425,9 +513,8 @@ export function mapearCadastroParaAvaliacao(cadastro: CadastroCompletoApi, grupo
         // dos grupos vindos da API em vez dos IDs estáticos do estado inicial.
         dados.volume = dados.periodizacao.semanas.map(semana => ({
             semana: semana.numero,
-            grupos: grupos.map(group => ({
-                id: group.id,
-                grupo: group.nome,
+            grupos: gruposMusculares.map(group => ({
+                ...group,
                 seriesDiretas: 0,
                 seriesLivres: 0,
             })),
@@ -438,7 +525,9 @@ export function mapearCadastroParaAvaliacao(cadastro: CadastroCompletoApi, grupo
     return dados;
 }
 
-export function mapearAvaliacaoParaSalvarFicha(dados: Avaliacao) {
+export function mapearAvaliacaoParaSalvarFicha(dados: Avaliacao, grupos: GrupoApi[]) {
+    validarIntervalosPrescricao(dados);
+
     const mapearMedidas = (medidas: Record<string, string>) => ({
         Braco_D: numero(medidas.bracoD), Braco_E: numero(medidas.bracoE),
         Antebraco_D: numero(medidas.antebracoD), Antebraco_E: numero(medidas.antebracoE),
@@ -503,7 +592,7 @@ export function mapearAvaliacaoParaSalvarFicha(dados: Avaliacao) {
                     ordem,
                     series: numero(exercicio.series),
                     repeticoes: numero(exercicio.repeticoes),
-                    intervalo: numero(exercicio.intervalo),
+                    intervalo: intervaloParaSegundos(exercicio.intervalo),
                     carga: numero(exercicio.carga),
                     rirMax: numero(exercicio.rirMax),
                     observacoes: exercicio.observacoes,
@@ -515,7 +604,7 @@ export function mapearAvaliacaoParaSalvarFicha(dados: Avaliacao) {
                             ordem: variacaoOrdem,
                             series: numero(variacao.series),
                             repeticoes: numero(variacao.repeticoes),
-                            intervalo: numero(variacao.intervalo),
+                            intervalo: intervaloParaSegundos(variacao.intervalo),
                             carga: numero(variacao.carga),
                             rirMax: numero(variacao.rirMax),
                             observacoes: variacao.observacoes,
@@ -535,13 +624,18 @@ export function mapearAvaliacaoParaSalvarFicha(dados: Avaliacao) {
         })),
     };
 
+    const grupoApiIdPorGrupo = new Map<string, string>();
+    grupos.forEach(group => normalizeMuscleGroupIds([group.nome]).forEach(id => grupoApiIdPorGrupo.set(id, group.id)));
     const volumes = dados.volume.map(semana => ({
         semana: semana.semana,
-        grupos: semana.grupos.map(grupo => ({
-            grupoMuscularId: grupo.id,
+        grupos: semana.grupos.flatMap(grupo => {
+            const grupoMuscularId = grupoApiIdPorGrupo.get(grupo.id);
+            return grupoMuscularId ? [{
+            grupoMuscularId,
             seriesDiretas: grupo.seriesDiretas,
             seriesLivres: grupo.seriesLivres,
-        })),
+            }] : [];
+        }),
     }));
 
     const dataLocal = new Date(Date.now() - new Date().getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
@@ -598,19 +692,21 @@ export function mapearAvaliacaoParaSalvarFicha(dados: Avaliacao) {
 
 export async function salvarFicha(alunoId: string, dados: Avaliacao) {
     return enfileirarSalvarFicha(async () => {
-        const payload = mapearAvaliacaoParaSalvarFicha(dados);
+        const gruposMuscularesApi = await cadastroService.listarGruposMusculares();
+        const payload = mapearAvaliacaoParaSalvarFicha(dados, gruposMuscularesApi);
         await apiPut<CadastroCompletoApi>(`/api/cadastros/alunos/${alunoId}`, payload);
-        const [cadastro, grupos] = await Promise.all([
+        const [cadastro, gruposAtualizados] = await Promise.all([
             cadastroService.obterCadastro(alunoId),
             cadastroService.listarGruposMusculares(),
         ]);
-        return mapearCadastroParaAvaliacao(cadastro, grupos);
+        return mapearCadastroParaAvaliacao(cadastro, gruposAtualizados);
     });
 }
 
 export async function salvarFichaAutosave(alunoId: string, dados: Avaliacao) {
     return enfileirarSalvarFicha(async () => {
-        const payload = mapearAvaliacaoParaSalvarFicha(dados);
+        const grupos = await cadastroService.listarGruposMusculares();
+        const payload = mapearAvaliacaoParaSalvarFicha(dados, grupos);
         await apiPut<void>(`/api/cadastros/alunos/${alunoId}/autosave`, payload);
     });
 }
@@ -631,7 +727,7 @@ export const cadastroService = {
     excluirPersonal: (personalId: string, payload: MotivoOperacaoPayload) =>
         apiDelete<void>(`/api/Personal/${personalId}`, payload),
     obterCadastro: (alunoId: string) => apiGet<CadastroCompletoApi>(`/api/cadastros/alunos/${alunoId}`),
-    listarGruposMusculares: () => apiGet<GrupoApi[]>("/api/grupos-musculares"),
+    listarGruposMusculares: listarGruposMuscularesApi,
     criarAvaliacao: (alunoId: string) =>
         apiPost<AvaliacaoApi>(`/api/alunos/${alunoId}/avaliacoes`, {}),
     listarHistoricoAvaliacao: (avaliacaoId: string) =>

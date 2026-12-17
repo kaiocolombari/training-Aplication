@@ -4,8 +4,8 @@ import { Activity, CalendarCheck2, ChevronLeft, ChevronRight, Dumbbell, Info, Ta
 import { AppScreen, Eyebrow, MotionPressable, ProgressTrack, SectionTitle, Tag } from "@/components/ui";
 import { useStudentData } from "@/context/StudentDataContext";
 import type { WorkoutPlan } from "@/data/workouts";
+import { muscleContributionsForExercise } from "@/data/muscleMeshGroups";
 import { Anatomy3DViewer } from "@/components/Anatomy3DViewer";
-import type { AnatomySex } from "open-anatomy-3d";
 
 type Muscle = { id: string; name: string; aliases: string[]; region: string };
 const MUSCLES: Muscle[] = [
@@ -27,7 +27,6 @@ function muscleFor(value: string) {
   const normalized = normalize(value);
   return MUSCLES.find((muscle) => muscle.aliases.some((alias) => normalized.includes(normalize(alias)))) ?? null;
 }
-const resolveAnatomyMuscleId = (label: string) => muscleFor(label)?.id ?? null;
 function monthKey(date: Date) { return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`; }
 function formatMonth(date: Date) { return new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric" }).format(date); }
 
@@ -35,10 +34,12 @@ type PlannedSession = { date: string; workout: WorkoutPlan; completed: boolean }
 
 export default function AnatomyScreen() {
   const { data } = useStudentData();
-  const [selectedId, setSelectedId] = useState("peitoral");
-  const [sex, setSex] = useState<AnatomySex>("male");
+  const [selectedId, setSelectedId] = useState<string | null>("peitoral");
+  const [mapMode, setMapMode] = useState<"selection" | "exercise-volume" | "set-volume" | "coverage">("selection");
+  const [anatomyType, setAnatomyType] = useState<"muscles" | "tendons">("muscles");
+  const [showSynergists, setShowSynergists] = useState(false);
   const [month, setMonth] = useState(() => new Date(new Date().getFullYear(), new Date().getMonth(), 1));
-  const selected = MUSCLES.find((muscle) => muscle.id === selectedId) ?? MUSCLES[0];
+  const selected = MUSCLES.find((muscle) => muscle.id === selectedId) ?? null;
 
   const sessions = useMemo<PlannedSession[]>(() => {
     const completed = new Set(data.executions.map((execution) => `${execution.treinoId}:${execution.data.slice(0, 10)}`));
@@ -50,92 +51,133 @@ export default function AnatomyScreen() {
     return planned;
   }, [data.executions, data.schedule]);
 
-  const monthlySessions = sessions.filter((item) => item.date.startsWith(monthKey(month)));
-  const selectedSessions = monthlySessions.filter(({ workout }) => workout.exercises.some((exercise) => muscleFor(exercise.muscle) ?.id === selectedId || muscleFor(exercise.name)?.id === selectedId));
+  const monthlySessions = useMemo(() => sessions.filter((item) => item.date.startsWith(monthKey(month))), [sessions, month]);
+  const contributionsFor = (exercise: WorkoutPlan["exercises"][number]) => muscleContributionsForExercise(exercise.name, muscleFor(exercise.muscle)?.id ?? muscleFor(exercise.name)?.id ?? null);
+  const tendonExercises = useMemo(() => monthlySessions.flatMap(({ date, workout, completed }) => workout.exercises.flatMap((exercise) => {
+    const contribution = muscleContributionsForExercise(exercise.name, muscleFor(exercise.muscle)?.id ?? muscleFor(exercise.name)?.id ?? null).find(item => item.id === "panturrilha" && (showSynergists || item.factor >= 1));
+    return contribution ? [{ date, workout, completed, exercise, stimulus: contribution.factor }] : [];
+  })), [monthlySessions, showSynergists]);
+  const tendonSets = tendonExercises.reduce((sum, item) => sum + Math.max(0, item.exercise.sets || 0) * item.stimulus, 0);
+  const tendonWorkoutCount = new Set(tendonExercises.map(item => item.workout.id)).size;
+  const selectedSessions = selectedId
+    ? monthlySessions.filter(({ workout }) => workout.exercises.some((exercise) => contributionsFor(exercise).some(contribution => contribution.id === selectedId && (showSynergists || contribution.factor >= 1))))
+    : monthlySessions;
 
-  const focus = MUSCLES.map((muscle) => {
+  const focus = useMemo(() => MUSCLES.map((muscle) => {
     let prescribedSets = 0;
     let exerciseCount = 0;
     monthlySessions.forEach(({ workout }) => workout.exercises.forEach((exercise) => {
-      if (muscleFor(exercise.muscle)?.id === muscle.id || muscleFor(exercise.name)?.id === muscle.id) {
-        prescribedSets += Math.max(0, exercise.sets || 0);
-        exerciseCount += 1;
+      const contribution = contributionsFor(exercise).find(item => item.id === muscle.id && (showSynergists || item.factor >= 1));
+      if (contribution) {
+        prescribedSets += Math.max(0, exercise.sets || 0) * contribution.factor;
+        exerciseCount += contribution.factor;
       }
     }));
     return { ...muscle, prescribedSets, exerciseCount };
-  });
+  }), [monthlySessions, showSynergists]);
+  const volumeByMuscle = useMemo(() => Object.fromEntries(focus.map(muscle => [muscle.id, mapMode === "set-volume" ? muscle.prescribedSets : muscle.exerciseCount])), [focus, mapMode]);
   const totalSets = focus.reduce((sum, muscle) => sum + muscle.prescribedSets, 0);
-  const selectedFocus = focus.find((muscle) => muscle.id === selectedId)!;
-  const share = totalSets > 0 ? selectedFocus.prescribedSets / totalSets * 100 : 0;
+  const selectedFocus = selectedId ? focus.find((muscle) => muscle.id === selectedId) ?? null : null;
+  const share = selectedFocus && totalSets > 0 ? selectedFocus.prescribedSets / totalSets * 100 : 0;
   const average = focus.filter((muscle) => muscle.prescribedSets > 0).reduce((sum, muscle) => sum + muscle.prescribedSets, 0) / Math.max(1, focus.filter((muscle) => muscle.prescribedSets > 0).length);
-  const focusLabel = selectedFocus.prescribedSets === 0 ? "Sem estímulo identificado" : selectedFocus.prescribedSets >= average * 1.25 ? "Foco elevado" : selectedFocus.prescribedSets <= average * 0.75 ? "Menor prioridade" : "Foco equilibrado";
-  const unknownCount = monthlySessions.reduce((sum, { workout }) => sum + workout.exercises.filter((exercise) => !muscleFor(exercise.muscle) && !muscleFor(exercise.name)).length, 0);
+  const focusLabel = !selectedFocus ? "Visão geral da distribuição muscular" : selectedFocus.prescribedSets === 0 ? "Sem estímulo identificado" : selectedFocus.prescribedSets >= average * 1.25 ? "Foco elevado" : selectedFocus.prescribedSets <= average * 0.75 ? "Menor prioridade" : "Foco equilibrado";
+  const coveredMuscleIds = useMemo(() => focus.filter((muscle) => muscle.exerciseCount > 0).map((muscle) => muscle.id), [focus]);
+  const unknownCount = monthlySessions.reduce((sum, { workout }) => sum + workout.exercises.filter((exercise) => contributionsFor(exercise).length === 0).length, 0);
 
   return (
     <AppScreen>
       <View className="pt-5">
         <Eyebrow>ANÁLISE CORPORAL</Eyebrow>
-        <Text className="mt-2 text-[30px] font-extrabold tracking-[-1.2px] text-ink">Mapa muscular</Text>
-        <Text className="mt-2 text-[13px] leading-5 text-muted">Explore os grupos musculares e veja como sua prescrição distribui o estímulo ao longo do mês.</Text>
+        <Text className="mt-2 text-[30px] font-extrabold tracking-[-1.2px] text-ink">Mapa anatômico</Text>
+        <Text className="mt-2 text-[13px] leading-5 text-muted">Explore músculos, tendões e regiões aponeuróticas e veja como sua prescrição se relaciona com essas estruturas.</Text>
       </View>
 
       <View className="mt-6 rounded-[26px] border border-line bg-white p-4">
-        <View className="flex-row items-center justify-between">
-          <View><Eyebrow>MODELO ANATÔMICO</Eyebrow><Text className="mt-1 text-[17px] font-extrabold text-ink">Selecione uma região</Text></View>
-          <View className="flex-row rounded-full bg-[#F1F2EE] p-1">
-            {([{ id: "male", label: "Masculino" }, { id: "female", label: "Feminino" }] as const).map((option) => <MotionPressable key={option.id} onPress={() => setSex(option.id)} className={`rounded-full px-3 py-2 ${sex === option.id ? "bg-[#17211B]" : "bg-transparent"}`}><Text className={`text-[10px] font-bold ${sex === option.id ? "text-white" : "text-muted"}`}>{option.label}</Text></MotionPressable>)}
-          </View>
+        <View className="flex-row items-center justify-between gap-2">
+        <View><Eyebrow>MODELO ANATÔMICO MASCULINO</Eyebrow><Text className="mt-1 text-[17px] font-extrabold text-ink">Selecione uma região</Text></View>
+          <MotionPressable onPress={() => setSelectedId(null)} className={`rounded-full border px-3 py-2 ${selectedId === null ? "border-[#477BC8] bg-[#EAF2FF]" : "border-line bg-[#FAFAF8]"}`}><Text className={`text-[10px] font-bold ${selectedId === null ? "text-[#2866B5]" : "text-muted"}`}>Ver todos</Text></MotionPressable>
         </View>
+        <View className="mt-4 flex-row flex-wrap gap-2">
+          <MotionPressable onPress={() => { setAnatomyType("muscles"); setSelectedId(null); }} className={`rounded-full border px-3 py-2 ${anatomyType === "muscles" ? "border-[#477BC8] bg-[#EAF2FF]" : "border-line bg-[#FAFAF8]"}`}><Text className={`text-[10px] font-bold ${anatomyType === "muscles" ? "text-[#2866B5]" : "text-muted"}`}>Músculos</Text></MotionPressable>
+          <MotionPressable onPress={() => { setAnatomyType("tendons"); setSelectedId(null); setShowSynergists(false); }} className={`rounded-full border px-3 py-2 ${anatomyType === "tendons" ? "border-[#477BC8] bg-[#EAF2FF]" : "border-line bg-[#FAFAF8]"}`}><Text className={`text-[10px] font-bold ${anatomyType === "tendons" ? "text-[#2866B5]" : "text-muted"}`}>Tendões / aponeuroses</Text></MotionPressable>
+        </View>
+        {anatomyType === "muscles" && <View className="mt-4 flex-row flex-wrap gap-2">
+          {([
+            ["selection", "Interativo"], ["exercise-volume", "Exercícios"], ["set-volume", "Séries"], ["coverage", "Cobertura"],
+          ] as const).map(([value, label]) => <MotionPressable key={value} onPress={() => setMapMode(value)} className={`rounded-full border px-3 py-2 ${mapMode === value ? "border-[#477BC8] bg-[#EAF2FF]" : "border-line bg-[#FAFAF8]"}`}><Text className={`text-[10px] font-bold ${mapMode === value ? "text-[#2866B5]" : "text-muted"}`}>{label}</Text></MotionPressable>)}
+        </View>}
         <View className="mt-4">
-          <Anatomy3DViewer sex={sex} selectedMuscleId={selectedId} onMuscleSelected={setSelectedId} resolveMuscleId={resolveAnatomyMuscleId} />
+          <Anatomy3DViewer selectedMuscleId={selectedId} onMuscleSelected={setSelectedId} coveredMuscleIds={coveredMuscleIds} volumeByMuscle={volumeByMuscle} mode={mapMode} anatomyType={anatomyType} showSynergists={showSynergists} onToggleSynergists={() => setShowSynergists(value => !value)} />
         </View>
-        <View className="mt-4 flex-row gap-3">
+        {anatomyType === "muscles" && <View className="mt-3 flex-row flex-wrap gap-3">
+          {mapMode === "exercise-volume" || mapMode === "set-volume" ? <><Text className="text-[9px] text-muted">Menor</Text><View className="flex-row items-center gap-1"><View className="h-2.5 w-5 rounded-full bg-[#FECACA]" /><View className="h-2.5 w-5 rounded-full bg-[#EF4444]" /><View className="h-2.5 w-5 rounded-full bg-[#991B1B]" /></View><Text className="text-[9px] text-muted">Maior volume</Text></> : <><View className="flex-row items-center gap-1.5"><View className="h-2.5 w-2.5 rounded-full bg-[#BBF7D0]" /><Text className="text-[9px] text-muted">Com exercícios prescritos</Text></View><View className="flex-row items-center gap-1.5"><View className="h-2.5 w-2.5 rounded-full bg-[#2563EB]" /><Text className="text-[9px] text-muted">Selecionado</Text></View></>}
+        </View>}
+        {anatomyType === "muscles" && <View className="mt-4 flex-row gap-3">
           <View className="flex-1">
             {MUSCLES.filter((muscle) => muscle.region !== "Pernas").map((muscle) => (
-              <MotionPressable key={muscle.id} onPress={() => setSelectedId(muscle.id)} className={`mb-2 rounded-xl border px-3 py-3 ${selectedId === muscle.id ? "border-[#477BC8] bg-[#EAF2FF]" : "border-line bg-[#FAFAF8]"}`}>
+              <MotionPressable key={muscle.id} onPress={() => setSelectedId((current) => current === muscle.id ? null : muscle.id)} className={`mb-2 rounded-xl border px-3 py-3 ${selectedId === muscle.id ? "border-[#477BC8] bg-[#EAF2FF]" : "border-line bg-[#FAFAF8]"}`}>
                 <Text className={`text-[12px] font-bold ${selectedId === muscle.id ? "text-[#2866B5]" : "text-ink"}`}>{muscle.name}</Text>
               </MotionPressable>
             ))}
           </View>
-        </View>
-        <View className="mt-2 flex-row flex-wrap gap-2">
-          {MUSCLES.filter((muscle) => muscle.region === "Pernas").map((muscle) => <MotionPressable key={muscle.id} onPress={() => setSelectedId(muscle.id)} className={`rounded-full border px-3 py-2 ${selectedId === muscle.id ? "border-[#477BC8] bg-[#EAF2FF]" : "border-line bg-white"}`}><Text className={`text-[11px] font-bold ${selectedId === muscle.id ? "text-[#2866B5]" : "text-ink"}`}>{muscle.name}</Text></MotionPressable>)}
-        </View>
+        </View>}
+        {anatomyType === "muscles" && <View className="mt-2 flex-row flex-wrap gap-2">
+          {MUSCLES.filter((muscle) => muscle.region === "Pernas").map((muscle) => <MotionPressable key={muscle.id} onPress={() => setSelectedId((current) => current === muscle.id ? null : muscle.id)} className={`rounded-full border px-3 py-2 ${selectedId === muscle.id ? "border-[#477BC8] bg-[#EAF2FF]" : "border-line bg-white"}`}><Text className={`text-[11px] font-bold ${selectedId === muscle.id ? "text-[#2866B5]" : "text-ink"}`}>{muscle.name}</Text></MotionPressable>)}
+        </View>}
       </View>
 
+      {anatomyType === "muscles" ? <>
       <SectionTitle>Foco da prescrição</SectionTitle>
       <View className="rounded-[24px] bg-[#17211B] p-5">
-        <View className="flex-row items-center justify-between"><Tag tone="lime">{selected.name}</Tag><Target color="#B6D77A" size={20} /></View>
-        <View className="mt-4 flex-row items-end justify-between"><View><Text className="text-[34px] font-extrabold text-white">{selectedFocus.prescribedSets}</Text><Text className="text-[11px] text-white/60">séries prescritas no mês</Text></View><Text className="pb-1 text-[18px] font-bold text-[#B6D77A]">{share.toFixed(0)}%</Text></View>
-        <View className="mt-3 h-2 overflow-hidden rounded-full bg-white/15"><View className="h-full rounded-full bg-[#8FB65C]" style={{ width: `${Math.min(100, share)}%` }} /></View>
+        <View className="flex-row items-center justify-between"><Tag tone="lime">{selected?.name ?? "Todos os grupos"}</Tag><Target color="#B6D77A" size={20} /></View>
+        <View className="mt-4 flex-row items-end justify-between"><View><Text className="text-[34px] font-extrabold text-white">{(selectedFocus?.prescribedSets ?? totalSets).toFixed(showSynergists ? 1 : 0)}</Text><Text className="text-[11px] text-white/60">{showSynergists ? "séries equivalentes estimadas" : selectedFocus ? "séries prescritas no mês" : "séries prescritas no mês · total"}</Text></View>{selectedFocus ? <Text className="pb-1 text-[18px] font-bold text-[#B6D77A]">{share.toFixed(0)}%</Text> : null}</View>
+        <View className="mt-3 h-2 overflow-hidden rounded-full bg-white/15"><View className="h-full rounded-full bg-[#8FB65C]" style={{ width: `${selectedFocus ? Math.min(100, share) : 100}%` }} /></View>
         <Text className="mt-3 text-[12px] font-bold text-white">{focusLabel}</Text>
         <Text className="mt-1 text-[11px] leading-4 text-white/55">Comparação relativa entre os grupos musculares identificados na prescrição deste mês. Não representa uma avaliação física nem mede crescimento muscular.</Text>
       </View>
 
       <SectionTitle>Distribuição por grupo</SectionTitle>
       <View className="rounded-[22px] border border-line bg-white p-4">
-        {focus.map((muscle) => <MotionPressable key={muscle.id} onPress={() => setSelectedId(muscle.id)} className="mb-4 last:mb-0">
-          <View className="mb-2 flex-row items-center justify-between"><Text className={`text-[12px] font-bold ${muscle.id === selectedId ? "text-[#2866B5]" : "text-ink"}`}>{muscle.name}</Text><Text className="text-[11px] font-semibold text-muted">{muscle.prescribedSets} séries · {muscle.exerciseCount} exercícios</Text></View>
+        {focus.map((muscle) => <MotionPressable key={muscle.id} onPress={() => setSelectedId((current) => current === muscle.id ? null : muscle.id)} className="mb-4 last:mb-0">
+          <View className="mb-2 flex-row items-center justify-between"><Text className={`text-[12px] font-bold ${muscle.id === selectedId ? "text-[#2866B5]" : "text-ink"}`}>{muscle.name}</Text><Text className="text-[11px] font-semibold text-muted">{muscle.prescribedSets.toFixed(showSynergists ? 1 : 0)} séries {showSynergists ? "eq." : ""} · {showSynergists ? `${muscle.exerciseCount.toFixed(1)} estímulo eq.` : `${muscle.exerciseCount} exercícios`}</Text></View>
           <ProgressTrack value={totalSets ? muscle.prescribedSets / totalSets * 100 : 0} />
         </MotionPressable>)}
         {unknownCount > 0 ? <View className="mt-2 flex-row items-start gap-2 rounded-xl bg-[#FFF6E8] p-3"><Info color="#A36A20" size={16} /><Text className="flex-1 text-[10px] leading-4 text-[#85591F]">{unknownCount} exercício(s) não puderam ser associados a um grupo muscular. O resultado pode ficar incompleto até que o grupo seja cadastrado no catálogo.</Text></View> : null}
       </View>
 
-      <SectionTitle action={<View className="flex-row items-center gap-1"><CalendarCheck2 size={14} color="#7C8178" /><Text className="text-[10px] font-bold uppercase text-muted">Agenda e histórico</Text></View>}>Treinos do músculo</SectionTitle>
+      <SectionTitle action={<View className="flex-row items-center gap-1"><CalendarCheck2 size={14} color="#7C8178" /><Text className="text-[10px] font-bold uppercase text-muted">Agenda e histórico</Text></View>}>Exercícios e treinos</SectionTitle>
       <View className="mb-3 flex-row items-center justify-between rounded-2xl border border-line bg-white px-3 py-2">
         <MotionPressable onPress={() => setMonth((current) => new Date(current.getFullYear(), current.getMonth() - 1, 1))} className="p-2"><ChevronLeft color="#17211B" size={18} /></MotionPressable>
         <Text className="text-[13px] font-extrabold capitalize text-ink">{formatMonth(month)}</Text>
         <MotionPressable onPress={() => setMonth((current) => new Date(current.getFullYear(), current.getMonth() + 1, 1))} className="p-2"><ChevronRight color="#17211B" size={18} /></MotionPressable>
       </View>
       {selectedSessions.length ? selectedSessions.map(({ date, workout, completed }, index) => {
-        const exerciseNames = workout.exercises.filter((exercise) => muscleFor(exercise.muscle)?.id === selectedId || muscleFor(exercise.name)?.id === selectedId);
+        const exerciseNames = workout.exercises.flatMap((exercise) => {
+          const contributions = contributionsFor(exercise).filter(contribution => showSynergists || contribution.factor >= 1);
+          const contribution = selectedId ? contributions.find(item => item.id === selectedId) : contributions.find(item => item.factor >= 1);
+          return contribution ? [{ ...exercise, stimulus: contribution.factor }] : [];
+        });
         const sets = exerciseNames.reduce((sum, exercise) => sum + exercise.sets, 0);
         return <View key={`${date}-${workout.id}-${index}`} className="mb-3 rounded-[20px] border border-line bg-white p-4">
           <View className="flex-row items-center justify-between"><Text className="text-[11px] font-bold text-muted">{new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short" }).format(new Date(`${date}T12:00:00`))}</Text><Tag tone={completed ? "lime" : "light"}>{completed ? "Concluído" : "Prescrito"}</Tag></View>
           <View className="mt-2 flex-row items-center gap-3"><View className="h-10 w-10 items-center justify-center rounded-xl bg-[#F0F2EB]"><Dumbbell color="#536747" size={18} /></View><View className="flex-1"><Text className="text-[14px] font-extrabold text-ink">{workout.name}</Text><Text className="mt-1 text-[10px] text-muted">{exerciseNames.length} exercícios · {sets} séries destinadas</Text></View></View>
-          <Text className="mt-3 text-[11px] leading-5 text-muted">{exerciseNames.map((exercise) => exercise.name).join(" · ")}</Text>
+          <View className="mt-3 gap-2">{exerciseNames.map((exercise) => <View key={exercise.id} className="flex-row items-center justify-between gap-3 rounded-xl bg-[#F7F8F5] px-3 py-2"><View className="min-w-0 flex-1"><Text className="text-[11px] font-bold text-ink">{exercise.name}</Text><Text className="mt-0.5 text-[9px] text-muted">{exercise.muscle}{exercise.stimulus < 1 ? ` · Estímulo secundário ${Math.round(exercise.stimulus * 100)}%` : " · Focal"}</Text></View><Text className="text-right text-[9px] font-semibold text-muted">{exercise.sets} × {exercise.reps}{exercise.rest ? ` · ${exercise.rest}` : ""}</Text></View>)}</View>
         </View>;
       }) : <View className="items-center rounded-[22px] border border-dashed border-line bg-white px-5 py-8"><Activity color="#A0A49B" size={24} /><Text className="mt-3 text-[13px] font-bold text-ink">Nenhum treino encontrado</Text><Text className="mt-1 text-center text-[11px] leading-4 text-muted">Não há treinos deste grupo muscular na agenda disponível para este mês.</Text></View>}
+      </> : <>
+        <SectionTitle>Exposição tendínea estimada</SectionTitle>
+        <View className="rounded-[22px] border border-[#D9C6A3] bg-[#F7F0E4] p-4">
+          <Eyebrow>TENDÃO CALCÂNEO · AQUILES</Eyebrow>
+          <View className="mt-3 flex-row gap-2">
+            <View className="flex-1 rounded-xl bg-white/75 p-3"><Text className="text-[9px] text-[#806B4B]">Exercícios associados</Text><Text className="mt-1 text-[24px] font-extrabold text-[#57452B]">{tendonExercises.length}</Text></View>
+            <View className="flex-1 rounded-xl bg-white/75 p-3"><Text className="text-[9px] text-[#806B4B]">Séries prescritas</Text><Text className="mt-1 text-[24px] font-extrabold text-[#57452B]">{tendonSets}</Text></View>
+            <View className="flex-1 rounded-xl bg-white/75 p-3"><Text className="text-[9px] text-[#806B4B]">Treinos</Text><Text className="mt-1 text-[24px] font-extrabold text-[#57452B]">{tendonWorkoutCount}</Text></View>
+          </View>
+          <Text className="mt-3 text-[10px] leading-5 text-[#806B4B]">A associação considera exercícios classificados para panturrilhas, principalmente gastrocnêmio e sóleo. Isso não mede tensão mecânica, carga real ou risco de lesão. O modelo individualiza o Aquiles; outras áreas claras são regiões tendíneas/aponeuróticas aproximadas.</Text>
+        </View>
+        <SectionTitle>Exercícios relacionados</SectionTitle>
+        {tendonExercises.length ? tendonExercises.map(({ date, workout, completed, exercise }, index) => <View key={`${date}-${workout.id}-${exercise.id}-${index}`} className="mb-2 flex-row items-center justify-between gap-3 rounded-xl border border-line bg-white p-3"><View className="min-w-0 flex-1"><Text className="text-[11px] font-bold text-ink">{exercise.name}</Text><Text className="mt-1 text-[9px] text-muted">{workout.name} · {new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short" }).format(new Date(`${date}T12:00:00`))} · {completed ? "Concluído" : "Prescrito"}</Text></View><Text className="text-[10px] font-semibold text-muted">{exercise.sets} séries</Text></View>) : <View className="rounded-[20px] border border-dashed border-line bg-white px-5 py-8"><Text className="text-center text-[12px] font-bold text-ink">Nenhum exercício associado</Text><Text className="mt-1 text-center text-[10px] leading-4 text-muted">Não foram encontrados exercícios de panturrilha na prescrição deste mês.</Text></View>}
+      </>}
 
       <SectionTitle>Evolução estimada</SectionTitle>
       <View className="mb-8 rounded-[22px] border border-dashed border-[#C8D2BD] bg-[#F7F9F3] p-5">

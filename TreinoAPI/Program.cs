@@ -69,7 +69,14 @@ builder.Services.Configure<AuthOptions>(options =>
 });
 
 builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection("Email"));
-builder.Services.Configure<InviteOptions>(builder.Configuration.GetSection("Invites"));
+builder.Services.AddOptions<InviteOptions>()
+    .BindConfiguration("Invites")
+    .Validate(options =>
+    {
+        try { return Convert.FromBase64String(options.TokenEncryptionKey ?? string.Empty).Length == 32; }
+        catch (FormatException) { return false; }
+    }, "Invites:TokenEncryptionKey deve ser uma chave Base64 aleatória de 32 bytes.")
+    .ValidateOnStart();
 var turnstileEnabled = builder.Configuration.GetValue<bool?>("Turnstile:Enabled") ?? !builder.Environment.IsDevelopment();
 var turnstileSiteKey = builder.Configuration["TURNSTILE_SITE_KEY"] ?? builder.Configuration["Turnstile:SiteKey"];
 var turnstileSecretKey = builder.Configuration["TURNSTILE_SECRET_KEY"] ?? builder.Configuration["Turnstile:SecretKey"];
@@ -170,6 +177,7 @@ builder.Services.AddScoped<AgendaAvaliacaoService>();
 builder.Services.AddScoped<CadastroCompletoService>();
 builder.Services.AddScoped<SalvarFichaService>();
 builder.Services.AddScoped<TreinoService>();
+builder.Services.AddScoped<TreinoGrupoMuscularService>();
 builder.Services.AddScoped<CargaExercicioService>();
 builder.Services.AddScoped<TesteCargaService>();
 builder.Services.AddScoped<PeriodizacaoService>();

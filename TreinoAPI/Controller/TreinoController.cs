@@ -13,11 +13,13 @@ public sealed class TreinoController : ControllerBase
 {
     private readonly TreinoService _service;
     private readonly OwnershipService _ownership;
+    private readonly TreinoGrupoMuscularService _gruposMusculares;
 
-    public TreinoController(TreinoService service, OwnershipService ownership)
+    public TreinoController(TreinoService service, OwnershipService ownership, TreinoGrupoMuscularService gruposMusculares)
     {
         _service = service;
         _ownership = ownership;
+        _gruposMusculares = gruposMusculares;
     }
 
     [Authorize(Roles = "PERSONAL,ADMIN")]
@@ -42,6 +44,22 @@ public sealed class TreinoController : ControllerBase
         await _ownership.EnsureTreinoAccessAsync(id);
         var result = await _service.ObterPorId(id);
         return result is null ? NotFound() : Ok(result);
+    }
+
+    [Authorize(Roles = "PERSONAL,ADMIN")]
+    [HttpGet("{id:guid}/grupos-musculares")]
+    public async Task<IActionResult> ObterGruposMusculares(Guid id)
+    {
+        await _ownership.EnsureTreinoAccessAsync(id);
+        return Ok(await _gruposMusculares.ObterAsync(id));
+    }
+
+    [Authorize(Roles = "PERSONAL,ADMIN")]
+    [HttpPut("{id:guid}/grupos-musculares")]
+    public async Task<IActionResult> AtualizarGruposMusculares(Guid id, [FromBody] AtualizarTreinoGruposMuscularesDTO dto)
+    {
+        await _ownership.EnsureTreinoAccessAsync(id);
+        return Ok(await _gruposMusculares.AtualizarAsync(id, dto));
     }
 
     [Authorize(Roles = "PERSONAL,ADMIN")]

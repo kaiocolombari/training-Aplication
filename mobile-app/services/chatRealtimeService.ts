@@ -1,9 +1,4 @@
-import {
-  HubConnectionBuilder,
-  HttpTransportType,
-  LogLevel,
-  type HubConnection,
-} from "@microsoft/signalr";
+import { HubConnectionBuilder, LogLevel, type HubConnection } from "@microsoft/signalr";
 
 import { getApiBaseUrl, getFreshAccessToken } from "./api";
 
@@ -11,8 +6,6 @@ export function createChatConnection(): HubConnection {
   return new HubConnectionBuilder()
     .withUrl(`${getApiBaseUrl()}/hubs/chat`, {
       accessTokenFactory: getFreshAccessToken,
-      transport: HttpTransportType.WebSockets,
-      skipNegotiation: true,
     })
     .withAutomaticReconnect([0, 2000, 5000, 10000, 20000])
     .configureLogging(LogLevel.Warning)

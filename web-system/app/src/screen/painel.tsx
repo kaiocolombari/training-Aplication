@@ -58,7 +58,7 @@ import { adminExtrasService } from "../service/adminExtrasService";
 import { cadastroAlunoService } from "../service/cadastroAlunoService";
 import AtividadesAdmin from "./AtividadesAdmin";
 import Relatorios from "./Relatorios";
-import ControleAluno from "./ControleAluno";
+import ControleAluno, { type EstadoAbasControleAluno } from "./ControleAluno";
 import ControleAvancado from "./ControleAvancado";
 import CentralAcompanhamentoPersonal from "../components/CentralAcompanhamentoPersonal";
 import ResumoAcompanhamentoDashboard from "../components/ResumoAcompanhamentoDashboard";
@@ -108,6 +108,12 @@ const MOTIVOS_OPERACAO = [
     ["REORGANIZACAO_EQUIPE", "Reorganização da equipe"],
     ["OUTRO", "Outro motivo"],
 ] as const;
+
+const ESTADO_ABAS_CONTROLE_INICIAL: EstadoAbasControleAluno = {
+    aba: "resumo",
+    abasAbertas: ["resumo"],
+};
+const LIMITE_ALUNOS_COM_ABAS_PERSISTIDAS = 5;
 
 function clonarIdsFicha(ficha: Avaliacao): Avaliacao {
     const idsTreino = new Map<string, string>();
@@ -469,6 +475,12 @@ export default function Painel() {
     const [detalheExclusao, setDetalheExclusao] = useState("");
     const [executandoExclusao, setExecutandoExclusao] = useState(false);
     const [alunoParaMonitorarId, setAlunoParaMonitorarId] = useState("");
+    const [cacheAbasControleAluno, setCacheAbasControleAluno] = useState<Map<string, EstadoAbasControleAluno>>(() => new Map());
+    const [estadoAbasControleAlunoAtivo, setEstadoAbasControleAlunoAtivo] = useState<{
+        alunoId: string;
+        estado: EstadoAbasControleAluno;
+    } | null>(null);
+    const estadoAbasControleAlunoAtivoRef = useRef(estadoAbasControleAlunoAtivo);
     const alunos: AlunoPainel[] = (alunosQuery.data ?? []).map((aluno: AlunoResumoApi) => ({
         id: aluno.id,
         nome: aluno.nomeCompleto,
@@ -766,10 +778,67 @@ export default function Painel() {
         }
     }
 
+    function atualizarEstadoAbasControleAluno(alunoId: string, estado: EstadoAbasControleAluno) {
+        const atual = estadoAbasControleAlunoAtivoRef.current;
+        if (atual?.alunoId === alunoId) {
+            const proximo = { alunoId, estado };
+            estadoAbasControleAlunoAtivoRef.current = proximo;
+            setEstadoAbasControleAlunoAtivo(proximo);
+        }
+    }
+
+    function persistirEstadoAbasControleAluno(alunoId: string) {
+        const ativo = estadoAbasControleAlunoAtivoRef.current;
+        if (!ativo || ativo.alunoId !== alunoId) return;
+
+        setCacheAbasControleAluno(atual => {
+            const proximo = new Map(atual);
+            const possuiModulosExtras = ativo.estado.abasAbertas.some(id => id !== "resumo");
+
+            if (possuiModulosExtras) {
+                proximo.set(alunoId, {
+                    aba: ativo.estado.aba,
+                    abasAbertas: [...ativo.estado.abasAbertas],
+                });
+                while (proximo.size > LIMITE_ALUNOS_COM_ABAS_PERSISTIDAS) {
+                    const maisAntigo = proximo.keys().next().value;
+                    if (!maisAntigo) break;
+                    proximo.delete(maisAntigo);
+                }
+            } else {
+                // Fechar todos os módulos libera a vaga sem expulsar outro aluno.
+                proximo.delete(alunoId);
+            }
+
+            return proximo;
+        });
+        if (estadoAbasControleAlunoAtivoRef.current?.alunoId === alunoId) {
+            estadoAbasControleAlunoAtivoRef.current = null;
+            setEstadoAbasControleAlunoAtivo(null);
+        }
+    }
+
+    function descartarEstadoAbasControleAluno(alunoId: string) {
+        setCacheAbasControleAluno(atual => {
+            const proximo = new Map(atual);
+            proximo.delete(alunoId);
+            return proximo;
+        });
+        if (estadoAbasControleAlunoAtivoRef.current?.alunoId === alunoId) {
+            estadoAbasControleAlunoAtivoRef.current = null;
+            setEstadoAbasControleAlunoAtivo(null);
+        }
+    }
+
     async function abrirAluno(aluno: AlunoPainel, destino: "ficha" | "controle" = "ficha") {
         setAvisoRecuperacao(null);
         if (alunoSelecionadoId === aluno.id) {
             setAlunoParaMonitorarId(aluno.id);
+            if (estadoAbasControleAlunoAtivoRef.current?.alunoId !== aluno.id) {
+                const proximo = { alunoId: aluno.id, estado: cacheAbasControleAluno.get(aluno.id) ?? ESTADO_ABAS_CONTROLE_INICIAL };
+                estadoAbasControleAlunoAtivoRef.current = proximo;
+                setEstadoAbasControleAlunoAtivo(proximo);
+            }
             if (destino === "ficha") navigate("/avaliacoes");
             else navegar("controleAluno");
             return;
@@ -796,6 +865,13 @@ export default function Painel() {
                 cadastroService.obterCadastro(aluno.id),
                 cadastroService.listarGruposMusculares(),
             ]);
+            if (alunoSelecionadoId) persistirEstadoAbasControleAluno(alunoSelecionadoId);
+            const proximoEstadoAtivo = {
+                alunoId: aluno.id,
+                estado: cacheAbasControleAluno.get(aluno.id) ?? ESTADO_ABAS_CONTROLE_INICIAL,
+            };
+            estadoAbasControleAlunoAtivoRef.current = proximoEstadoAtivo;
+            setEstadoAbasControleAlunoAtivo(proximoEstadoAtivo);
             carregarAvaliacao(mapearCadastroParaAvaliacao(cadastro, grupos), aluno.id);
             setAvisoRecuperacao(null);
             if (destino === "ficha") navigate("/avaliacoes");
@@ -822,6 +898,7 @@ export default function Painel() {
             });
             await queryClient.invalidateQueries({ queryKey: ["alunos"] });
             await queryClient.invalidateQueries({ queryKey: ["relatorios"] });
+            descartarEstadoAbasControleAluno(alunoParaExcluir.id);
             if (alunoSelecionadoId === alunoParaExcluir.id) {
                 setAlunoSelecionadoId(null);
                 setAlunoParaMonitorarId("");
@@ -2537,6 +2614,9 @@ export default function Painel() {
                         />
                     );
                 }
+                const estadoAbasAluno = estadoAbasControleAlunoAtivo?.alunoId === aluno.id
+                    ? estadoAbasControleAlunoAtivo.estado
+                    : cacheAbasControleAluno.get(aluno.id) ?? ESTADO_ABAS_CONTROLE_INICIAL;
                 return (
                     <ControleAluno
                         aluno={{
@@ -2552,6 +2632,7 @@ export default function Painel() {
                         ficha={fichaAtual}
                         alunoCarregando={Boolean(carregandoAlunoId)}
                         onBack={() => {
+                            persistirEstadoAbasControleAluno(aluno.id);
                             setAlunoSelecionadoId(null);
                             setAlunoParaMonitorarId("");
                         }}
@@ -2564,6 +2645,8 @@ export default function Painel() {
                         isAdmin={user?.tipo === "ADMIN"}
                         canAnalyze={acessoControleAvancado}
                         personais={personaisQuery.data ?? []}
+                        estadoAbas={estadoAbasAluno}
+                        onEstadoAbasChange={estado => atualizarEstadoAbasControleAluno(aluno.id, estado)}
                     />
                 );
             }

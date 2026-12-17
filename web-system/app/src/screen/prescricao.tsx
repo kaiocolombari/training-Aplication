@@ -450,6 +450,26 @@ export default function Prescricao() {
         }));
     };
 
+    const removerExercicio = (treinoId: string, exercicioId: string) => {
+        setAvaliacao(prev => ({
+            ...prev,
+            treino: prev.treino.map(treino =>
+                treino.id === treinoId
+                    ? {
+                          ...treino,
+                          exercicios: treino.exercicios.filter(exercicio => exercicio.id !== exercicioId),
+                      }
+                    : treino,
+            ),
+        }));
+
+        setExpandedVariacoes(prev => {
+            const proximo = new Set(prev);
+            proximo.delete(`${treinoId}-${exercicioId}`);
+            return proximo;
+        });
+    };
+
     const atualizarVariacao = (
         treinoId: string,
         exercicioId: string,
@@ -983,6 +1003,16 @@ export default function Prescricao() {
                                                                             />
                                                                         </button>
 
+                                                                        <button
+                                                                            type="button"
+                                                                            onClick={() => removerExercicio(treino.id, exercicio.id)}
+                                                                            title="Excluir exercício"
+                                                                            aria-label={`Excluir exercício ${exercicio.exercicio || exercicioIndex + 1}`}
+                                                                            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)] transition-colors hover:border-[var(--danger)] hover:bg-[var(--danger-soft)] hover:text-[var(--danger)]"
+                                                                        >
+                                                                            <FaTrash className="text-[10px]" />
+                                                                        </button>
+
                                                                         <div className="min-w-0 flex-1">
                                                                             <input
                                                                                 type="text"
@@ -1113,6 +1143,7 @@ export default function Prescricao() {
                                                                             exercicio.intervalo ??
                                                                             ""
                                                                         }
+                                                                        placeholder="Ex.: 2 min"
                                                                         onChange={e =>
                                                                             adicionarExercicio(
                                                                                 treino.id,

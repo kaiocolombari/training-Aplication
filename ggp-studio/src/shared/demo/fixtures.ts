@@ -1,4 +1,4 @@
-import type { Assessment, Exercise, MuscleGroup, Student } from "./types";
+import type { Assessment, Exercise, MuscleGroup, Student } from "../domain/types";
 
 export const demoStudents: Student[] = [
   { id: "demo-001", nomeCompleto: "Marina Oliveira", email: "marina.demo@ggp.local", telefone: "(16) 99999-0101", genero: "Feminino", massa: 64.8, estatura: 1.66, statusCadastro: "APROVADO", possuiFichaTecnica: true, convidadoPorPersonalNome: "Equipe GGP" },

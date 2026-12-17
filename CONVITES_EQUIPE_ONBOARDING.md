@@ -14,8 +14,9 @@
 - Cada personal cria quantos links precisar, identificados por um apelido/campanha.
 - ADMIN também pode criar, listar e revogar os próprios convites, além de consultar o resumo de toda a equipe. Se a conta ADMIN ainda não tiver perfil Personal, o primeiro convite solicita o nome profissional e cria esse perfil 1:1; o papel da conta continua ADMIN e não há cadastro público de administradores.
 - A origem do convite é o perfil profissional vinculado ao usuário que criou o link. `CriadoPorUsuarioId` mantém a autoria da conta e `PersonalId` registra a identidade profissional exibida ao aluno.
-- Cada link recebe 256 bits aleatórios; somente o SHA-256 do token é armazenado.
-- O token bruto é exibido uma única vez ao criar o link. A tela não consegue recuperar o token depois; gere outro se perder.
+- Cada link recebe 256 bits aleatórios. A API mantém o SHA-256 para validação e uma cópia AES-GCM protegida para permitir consulta autenticada posterior pelo profissional dono ou por ADMIN.
+- Na tela de convites, o link fica mascarado por padrão; Revelar mostra o endereço temporariamente e Copiar recupera o token pela API sem regenerar o convite.
+- Convites criados antes da migration de recuperação continuam somente com hash; por segurança, não é possível reconstruir o token original. A interface identifica esses registros como legados e orienta gerar um novo link.
 - Links expiram após 30 dias por padrão, podem ser revogados e têm limite padrão de 30 registros por hora por convite.
 - O aluno só consegue criar conta usando um convite válido.
 - O endpoint antigo de cadastro aberto (POST /api/auth/register) e o endpoint de cadastro mobile (POST /api/auth/mobile/register) retornam HTTP 410.
@@ -52,12 +53,15 @@ Configure os valores reais no ambiente de produção (não versione .env):
 | Turnstile__Enabled | Deve ser true em produção |
 | Invites__ValidityDays | Validade dos links; padrão 30, limite efetivo 1–90 dias |
 | Invites__MaxRegistrationsPerHourPerInvite | Limite de registros por convite/hora; padrão 30, máximo efetivo 100 |
+| Invites__TokenEncryptionKey | Chave Base64 aleatória de 32 bytes para AES-GCM; mantenha o mesmo valor entre reinícios e réplicas da API, armazene em secret manager e nunca versione |
 | FRONTEND_ORIGINS | Origens exatas do site, separadas por ; |
 | AllowedHosts | Hostnames públicos da API, sem wildcard |
 | FORWARDED_HEADERS_ENABLED | true somente quando atrás de proxy reverso confiável |
 | FORWARDED_TRUSTED_PROXIES | IPs reais dos proxies confiáveis, separados por ; |
 
 A API falha no startup em produção se Turnstile estiver desativado ou se site key, secret ou hostname estiverem ausentes. No desenvolvimento local, o widget usa as chaves públicas de teste do Cloudflare Turnstile: a site key `3x00000000000000000000FF` força um desafio interativo e a secret key de teste `1x0000000000000000000000000000000AA` valida somente os tokens de teste. O backend ignora `action` e `hostname` exclusivamente quando está em `Development` e a secret key é exatamente essa chave pública de teste. Nunca use essas chaves em produção.
+
+Gere `Invites__TokenEncryptionKey` com um gerador criptográfico (32 bytes aleatórios codificados em Base64). Exemplo PowerShell: `$rng = [Security.Cryptography.RandomNumberGenerator]::Create(); $bytes = New-Object byte[] 32; $rng.GetBytes($bytes); $rng.Dispose(); [Convert]::ToBase64String($bytes)`. Configure o resultado como secret do ambiente, preserve-o ao reiniciar e compartilhe-o entre réplicas; perder ou trocar a chave impede revelar os tokens que já foram cifrados.
 
 ### Web
 | Variável | Uso |
@@ -87,7 +91,7 @@ O cliente precisa fornecer o número/URL oficial de contato do WhatsApp, o link 
 5. Criação de convites é limitada a 12 por usuário/hora.
 6. Cada link limita novos registros a 30 por hora por padrão (máximo configurável efetivo 100).
 7. Login mantém seu rate limit separado.
-8. O token do convite tem alta entropia e é armazenado somente como hash.
+8. A validação compara o SHA-256 do token; a cópia recuperável fica cifrada com AES-GCM e chave separada, nunca em texto puro no banco.
 
 O cadastro normal de novos alunos só ocorre por `/convite/{token}`. A importação de fichas legadas é uma exceção administrativa, disponível apenas para ADMIN, e não atribui um convidante. O fluxo mobile não possui cadastro: somente login.
 
@@ -101,6 +105,7 @@ A fila de análise permite que ADMIN aprove ou reprove o cadastro e registre uma
 Foram geradas, mas não aplicadas:
 1. TeamInvitationsAndReviewHistory: cria ConvitesPersonais; registra convite/origem em Alunos; adiciona status, observação e avaliador à solicitação de cadastro; faz backfill da origem somente para alunos legados com exatamente um vínculo ativo. Alunos com vários vínculos ou sem vínculo ficam sem origem inferida, porque não há dado confiável para escolher um convidante.
 2. SharedTeamTasks: torna TarefaPersonal.PersonalId nullable para permitir tarefas compartilhadas sem profissional responsável.
+3. AddInviteTokenRecoveryAndWorkoutMuscleLinks: adiciona armazenamento AES-GCM do token de convite e associações manuais entre treinos e grupos musculares.
 
 Antes de publicar:
 1. Fazer backup validado do PostgreSQL.

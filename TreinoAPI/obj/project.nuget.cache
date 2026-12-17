@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "dgSpecHash": "sKqcSGpnVl0=",
+  "dgSpecHash": "yTV/iheNZD0=",
   "success": true,
   "projectFilePath": "D:\\Code\\GGP_V1\\training-Aplication\\TreinoAPI\\TreinoAPI.csproj",
   "expectedPackageFiles": [
@@ -52,5 +52,18 @@
     "C:\\Users\\Kaio\\.nuget\\packages\\system.composition.typedparts\\9.0.0\\system.composition.typedparts.9.0.0.nupkg.sha512",
     "C:\\Users\\Kaio\\.nuget\\packages\\system.identitymodel.tokens.jwt\\8.19.2\\system.identitymodel.tokens.jwt.8.19.2.nupkg.sha512"
   ],
-  "logs": []
+  "logs": [
+    {
+      "code": "NU1903",
+      "level": "Warning",
+      "message": "O pacote 'Microsoft.Bcl.Cryptography' 10.0.2 tem uma alta vulnerabilidade de gravidade conhecida, https://github.com/advisories/GHSA-jhxf-6qff-p2jg",
+      "projectPath": "D:\\Code\\GGP_V1\\training-Aplication\\TreinoAPI\\TreinoAPI.csproj",
+      "warningLevel": 1,
+      "filePath": "D:\\Code\\GGP_V1\\training-Aplication\\TreinoAPI\\TreinoAPI.csproj",
+      "libraryId": "Microsoft.Bcl.Cryptography",
+      "targetGraphs": [
+        "net10.0"
+      ]
+    }
+  ]
 }

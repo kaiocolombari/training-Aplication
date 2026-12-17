@@ -24,7 +24,7 @@ import {
 } from "react-icons/bs";
 import { MUSCLE_GROUPS } from "../service/muscleGroups";
 
-const Anatomia3DViewer = lazy(() => import("../components/Anatomia3DViewer"));
+const MuscleViewer3D = lazy(() => import("../components/MuscleViewer3D"));
 const whatsappUrl = import.meta.env.VITE_WHATSAPP_CONTACT_URL?.trim();
 
 const previewContent = {
@@ -67,8 +67,8 @@ type PreviewKey = keyof typeof previewContent;
 
 export default function LandingPublica() {
   const [preview, setPreview] = useState<PreviewKey>("planejamento");
-  const [selectedMuscleId, setSelectedMuscleId] = useState("peitoral");
-  const [anatomySex, setAnatomySex] = useState<"male" | "female">("male");
+  const [selectedMuscleId, setSelectedMuscleId] = useState<string | null>("esterocostal");
+  const [anatomyMode, setAnatomyMode] = useState<"selection" | "exercise-volume" | "set-volume" | "coverage">("selection");
   const [showAnatomy, setShowAnatomy] = useState(false);
   const [scrollProgress, setScrollProgress] = useState(0);
   const anatomyRef = useRef<HTMLElement>(null);
@@ -76,8 +76,12 @@ export default function LandingPublica() {
   const selectedMuscle = MUSCLE_GROUPS.find(
     (muscle) => muscle.id === selectedMuscleId,
   );
+  const anatomyDemoExercises: Record<string, number> = { esterocostal: 3, clavicular: 2, costasUpper: 2, costasLower: 2, deltoideAnterior: 1, deltoideLateral: 2, deltoidePosterior: 1, biceps: 1, triceps: 1, antebraco: 1, abdomen: 1, gluteoMaximo: 2, gluteoMedio: 1, gluteoMinimo: 1, vastos: 2, retoFemoral: 1, posteriores: 1, adutores: 1, panturrilhas: 1, lombar: 1 };
+  const anatomyDemoSets: Record<string, number> = { esterocostal: 9, clavicular: 6, costasUpper: 6, costasLower: 6, deltoideAnterior: 3, deltoideLateral: 6, deltoidePosterior: 3, biceps: 3, triceps: 3, antebraco: 3, abdomen: 3, gluteoMaximo: 6, gluteoMedio: 3, gluteoMinimo: 3, vastos: 6, retoFemoral: 3, posteriores: 3, adutores: 3, panturrilhas: 3, lombar: 3 };
+  const anatomyDemoVolume = anatomyMode === "set-volume" ? anatomyDemoSets : anatomyDemoExercises;
+  const anatomyCovered = Object.keys(anatomyDemoExercises).filter((id) => anatomyDemoExercises[id] > 0);
 
-  const handleMuscleSelected = useCallback((muscleId: string) => {
+  const handleMuscleSelected = useCallback((muscleId: string | null) => {
     setSelectedMuscleId(muscleId);
   }, []);
 
@@ -100,7 +104,7 @@ export default function LandingPublica() {
           observer.unobserve(entry.target);
         });
       },
-      { threshold: 0.14, rootMargin: "0px 0px -48px 0px" },
+      { threshold: 0.1, rootMargin: "0px 0px -32px 0px" },
     );
     targets.forEach((target) => observer.observe(target));
     return () => {
@@ -116,9 +120,7 @@ export default function LandingPublica() {
       frame = requestAnimationFrame(() => {
         const scrollable =
           document.documentElement.scrollHeight - window.innerHeight;
-        setScrollProgress(
-          scrollable > 0 ? (window.scrollY / scrollable) * 100 : 0,
-        );
+        setScrollProgress(scrollable > 0 ? (window.scrollY / scrollable) * 100 : 0);
       });
     };
     updateProgress();
@@ -301,7 +303,7 @@ export default function LandingPublica() {
                 Treino + acompanhamento
               </p>
             </div>
-            <div className="landing-hero-device absolute left-[8%] top-[12%] h-[76%] w-[84%] overflow-hidden rounded-[34px] border border-white/15 bg-gradient-to-br from-[#28372c] via-[#1b2820] to-[#111a15] p-3 shadow-[0_35px_100px_rgba(0,0,0,.55)] sm:left-[12%] sm:w-[78%] sm:rounded-[42px] sm:p-4">
+            <div className="landing-hero-device absolute left-[8%] top-[7%] h-[86%] w-[84%] overflow-hidden rounded-[30px] border border-white/15 bg-gradient-to-br from-[#28372c] via-[#1b2820] to-[#111a15] p-2.5 shadow-[0_35px_100px_rgba(0,0,0,.55)] sm:left-[12%] sm:top-[12%] sm:h-[76%] sm:w-[78%] sm:rounded-[42px] sm:p-4">
               <div className="relative h-full overflow-hidden rounded-[25px] border border-white/[.08] bg-[#111a15] sm:rounded-[32px]">
                 <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_45%,rgba(200,239,115,.13),transparent_54%),linear-gradient(145deg,rgba(255,255,255,.035),transparent_55%)]" />
                 <div className="absolute inset-x-0 top-0 z-10 flex items-center justify-between border-b border-white/[.08] px-4 py-4 sm:px-6 sm:py-5">
@@ -317,116 +319,51 @@ export default function LandingPublica() {
                     ACOMPANHAMENTO
                   </span>
                 </div>
-                <div className="absolute inset-x-0 bottom-0 top-[64px] flex items-center justify-center sm:top-[76px]">
-                  <div className="landing-body-illustration relative h-[88%] w-[68%]">
-                    <div className="landing-body-halo absolute inset-[5%_-18%] rounded-full" />
-                    <svg
-                      viewBox="0 0 360 520"
-                      role="img"
-                      aria-label="Ilustração abstrata de anatomia muscular"
-                      className="relative h-full w-full drop-shadow-[0_24px_36px_rgba(0,0,0,.4)]"
-                    >
-                      <defs>
-                        <linearGradient
-                          id="body-base"
-                          x1="0"
-                          x2="1"
-                          y1="0"
-                          y2="1"
-                        >
-                          <stop stopColor="#e8b6a0" />
-                          <stop offset=".48" stopColor="#a86f64" />
-                          <stop offset="1" stopColor="#4d4d45" />
-                        </linearGradient>
-                        <linearGradient id="body-highlight" x1="0" x2="1">
-                          <stop stopColor="#f5d2b8" />
-                          <stop offset="1" stopColor="#b97870" />
-                        </linearGradient>
-                        <filter id="body-blur">
-                          <feGaussianBlur stdDeviation="12" />
-                        </filter>
-                      </defs>
-                      <ellipse
-                        cx="180"
-                        cy="488"
-                        rx="112"
-                        ry="15"
-                        fill="#000"
-                        opacity=".28"
-                        filter="url(#body-blur)"
-                      />
-                      <g
-                        fill="url(#body-base)"
-                        stroke="#f4c8ae"
-                        strokeOpacity=".3"
-                        strokeWidth="2"
-                      >
-                        <path d="M146 34 Q180 12 214 34 L221 83 Q250 95 268 130 L247 213 Q238 236 227 256 L235 334 Q243 385 252 455 L224 462 Q208 391 190 347 L180 280 L169 347 Q150 395 136 462 L108 455 Q117 384 125 334 L133 256 Q121 236 113 213 L92 130 Q110 95 139 83Z" />
-                        <path d="M105 112 Q76 120 65 163 L39 276 Q34 300 47 305 Q59 310 67 284 L102 199 L124 149Z" />
-                        <path d="M255 112 Q284 120 295 163 L321 276 Q326 300 313 305 Q301 310 293 284 L258 199 L236 149Z" />
-                        <path d="M108 452 Q91 473 87 491 Q105 503 139 496 L145 462Z" />
-                        <path d="M252 452 Q269 473 273 491 Q255 503 221 496 L215 462Z" />
-                        <path d="M145 31 Q180 5 215 31 Q219 56 180 70 Q141 56 145 31Z" />
-                      </g>
-                      <g fill="url(#body-highlight)" opacity=".86">
-                        <path d="M142 103 Q160 87 178 105 L175 177 Q151 186 128 163 Q123 128 142 103Z" />
-                        <path d="M182 105 Q200 87 218 103 Q237 128 232 163 Q209 186 185 177Z" />
-                        <path
-                          d="M133 189 Q155 179 177 190 L174 242 Q145 253 127 225Z"
-                          opacity=".58"
-                        />
-                        <path
-                          d="M183 190 Q205 179 227 189 L233 225 Q215 253 186 242Z"
-                          opacity=".58"
-                        />
-                        <path
-                          d="M107 126 Q124 102 145 115 Q153 145 133 177 Q108 176 98 153Z"
-                          opacity=".72"
-                        />
-                        <path
-                          d="M253 126 Q236 102 215 115 Q207 145 227 177 Q252 176 262 153Z"
-                          opacity=".72"
-                        />
-                        <path
-                          d="M141 269 Q160 255 177 268 L165 339 Q142 352 130 323Z"
-                          opacity=".62"
-                        />
-                        <path
-                          d="M219 269 Q200 255 183 268 L195 339 Q218 352 230 323Z"
-                          opacity=".62"
-                        />
-                      </g>
-                      <g
-                        fill="none"
-                        stroke="#5c4944"
-                        strokeOpacity=".4"
-                        strokeWidth="2"
-                      >
-                        <path d="M180 76 L180 246 M180 246 Q158 257 145 267 M180 246 Q202 257 215 267" />
-                        <path d="M138 83 Q180 98 222 83 M130 177 Q180 195 230 177 M132 244 Q180 263 228 244" />
-                        <path d="M151 350 Q164 367 170 395 M209 350 Q196 367 190 395" />
-                      </g>
-                      <path
-                        d="M111 126 Q130 107 147 121 Q151 147 132 171 Q111 168 103 148Z"
-                        fill="#c8ef73"
-                        opacity=".9"
-                        className="landing-muscle-highlight"
-                      />
-                      <path
-                        d="M249 126 Q230 107 213 121 Q209 147 228 171 Q249 168 257 148Z"
-                        fill="#c8ef73"
-                        opacity=".9"
-                        className="landing-muscle-highlight landing-muscle-highlight--delay"
-                      />
-                    </svg>
-                    <span className="landing-body-callout landing-body-callout--left absolute left-[-28%] top-[29%] hidden sm:flex">
-                      <span />
-                      FOCO MUSCULAR
-                    </span>
-                    <span className="landing-body-callout landing-body-callout--right absolute right-[-34%] top-[48%] hidden sm:flex">
-                      <span />
-                      PRESCRIÇÃO
-                    </span>
+                <div className="absolute inset-x-0 bottom-0 top-[64px] overflow-hidden px-3 py-3 sm:top-[76px] sm:px-6 sm:py-7">
+                  <div className="landing-dashboard-preview relative h-full">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <p className="text-[7px] font-bold uppercase tracking-[.18em] text-white/35 sm:text-[8px]">Painel do aluno</p>
+                        <h3 className="mt-1 text-[12px] font-black tracking-[-.045em] text-white sm:text-[20px]">Seu treino, com direção.</h3>
+                      </div>
+                      <span className="rounded-full border border-[#c8ef73]/20 bg-[#c8ef73]/[.08] px-2 py-1 text-[6px] font-black tracking-[.12em] text-[#c8ef73] sm:text-[7px]">DEMONSTRAÇÃO</span>
+                    </div>
+
+                    <div className="mt-3 grid grid-cols-3 gap-1.5 sm:mt-7 sm:gap-3">
+                      {[["01", "Planejamento", "text-[#c8ef73]"], ["02", "Execução", "text-[#8ed8d0]"], ["03", "Evolução", "text-[#e5a28d]"]] .map(([number, label, color]) => (
+                        <div key={number} className="rounded-xl border border-white/[.09] bg-white/[.045] p-1.5 sm:rounded-2xl sm:p-3.5">
+                          <span className={`text-[11px] font-black sm:text-[17px] ${color}`}>{number}</span>
+                          <p className="mt-0.5 text-[6px] font-bold text-white/65 sm:mt-1 sm:text-[8px]">{label}</p>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="mt-1.5 grid gap-3 sm:mt-4 sm:grid-cols-[1.1fr_.9fr]">
+                      <div className="rounded-2xl border border-white/[.09] bg-[#1c2921]/90 p-2 sm:p-4">
+                        <div className="flex items-center justify-between">
+                          <p className="text-[7px] font-extrabold uppercase tracking-[.13em] text-white/45 sm:text-[8px]">Ritmo da semana</p>
+                          <BsGraphUpArrow className="text-[#c8ef73]" size={12} />
+                        </div>
+                        <div className="mt-1.5 flex h-[42px] items-end justify-between gap-2 sm:mt-4 sm:h-[112px]">
+                          {[42, 66, 52, 88, 61, 76, 35].map((height, index) => <div key={index} className="flex h-full flex-1 flex-col items-center justify-end gap-2"><span className="w-full rounded-t-md bg-gradient-to-t from-[#718b4e] to-[#c8ef73]" style={{ height: `${height}%`, opacity: index === 3 ? 1 : .45 }} /><span className="text-[6px] font-bold text-white/30">{"S T Q Q S S D".split(" ")[index]}</span></div>)}
+                        </div>
+                      </div>
+                      <div className="hidden rounded-2xl border border-white/[.09] bg-[#1c2921]/90 p-3 sm:block sm:p-4">
+                        <p className="text-[7px] font-extrabold uppercase tracking-[.13em] text-white/45 sm:text-[8px]">Próxima sessão</p>
+                        <div className="mt-4 flex items-center gap-2.5">
+                          <span className="grid h-8 w-8 place-items-center rounded-xl bg-[#c8ef73]/12 text-[#c8ef73]"><BsActivity size={15} /></span>
+                          <div><p className="text-[8px] font-extrabold text-white sm:text-[9px]">Treino A</p><p className="mt-0.5 text-[6px] text-white/40 sm:text-[7px]">Prescrição organizada</p></div>
+                        </div>
+                        <div className="mt-4 space-y-2.5">
+                          {["Exercícios", "Séries e descanso", "Orientações"].map((item, index) => <div key={item} className="flex items-center gap-2 text-[7px] text-white/55"><span className="h-1.5 w-1.5 rounded-full bg-[#c8ef73]" />{item}<span className="ml-auto text-[6px] text-white/25">0{index + 1}</span></div>)}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="mt-2 hidden items-center gap-2 rounded-xl border border-[#c8ef73]/15 bg-[#c8ef73]/[.06] px-2.5 py-2 sm:mt-4 sm:flex sm:px-4 sm:py-2.5">
+                      <BsCheck2 className="shrink-0 text-[#c8ef73]" size={13} />
+                      <p className="text-[7px] font-semibold leading-4 text-white/65 sm:text-[8px]">Planejamento, execução e acompanhamento em um só fluxo.</p>
+                    </div>
                   </div>
                 </div>
                 <div className="absolute bottom-4 left-4 right-4 z-10 flex items-center justify-between rounded-2xl border border-white/10 bg-[#101713]/75 px-4 py-3 backdrop-blur-xl sm:bottom-6 sm:left-6 sm:right-6 sm:px-5">
@@ -776,37 +713,26 @@ export default function LandingPublica() {
                   <p className="mt-3 text-[10px] leading-5 text-[#81887c]">
                     Escolha na lista ou toque diretamente no modelo 3D.
                   </p>
-                  <div
-                    className="mt-6 flex gap-2"
-                    aria-label="Modelo anatômico"
-                  >
-                    {(
-                      [
-                        ["male", "Masculino"],
-                        ["female", "Feminino"],
-                      ] as const
-                    ).map(([value, label]) => (
-                      <button
-                        key={value}
-                        type="button"
-                        onClick={() => setAnatomySex(value)}
-                        className={`rounded-full px-4 py-2.5 text-[9px] font-extrabold transition ${anatomySex === value ? "bg-[#1b2920] text-white" : "border border-[#dfe2d8] text-[#778071] hover:bg-white"}`}
-                      >
-                        {label}
-                      </button>
-                    ))}
+                  <div className="mt-6 grid grid-cols-2 gap-2" aria-label="Filtros da visualização muscular">
+                    {([
+                      ["selection", "Interativo"],
+                      ["exercise-volume", "Exercícios"],
+                      ["set-volume", "Séries"],
+                      ["coverage", "Cobertura"],
+                    ] as const).map(([value, label]) => <button key={value} type="button" onClick={() => setAnatomyMode(value)} className={`rounded-xl px-3 py-2.5 text-[9px] font-extrabold transition ${anatomyMode === value ? "bg-[#1b2920] text-white" : "border border-[#dfe2d8] bg-white/60 text-[#778071] hover:bg-white"}`}>{label}</button>)}
                   </div>
+                  <p className="mt-2 text-[8px] leading-4 text-[#8a9185]">{anatomyMode === "selection" ? "Toque em uma região para explorar o grupo muscular." : anatomyMode === "coverage" ? "Verde indica grupos com estímulo no exemplo." : "A intensidade do vermelho aumenta conforme o volume ilustrativo."}</p>
                   <div className="mt-5 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-2">
                     {MUSCLE_GROUPS.map((muscle) => (
                       <button
                         key={muscle.id}
                         type="button"
-                        onClick={() => setSelectedMuscleId(muscle.id)}
+                        onClick={() => setSelectedMuscleId(current => current === muscle.id ? null : muscle.id)}
                         className={`rounded-xl border px-3 py-3 text-left text-[9px] font-bold transition ${selectedMuscleId === muscle.id ? "border-[#78964d] bg-[#eaf0df] text-[#4d6338] shadow-[inset_3px_0_0_#91ad60]" : "border-[#e4e6df] bg-white/70 text-[#727b6d] hover:border-[#b8c6a5] hover:bg-white"}`}
                       >
                         <span className="block">{muscle.name}</span>
                         <span className="mt-1 block text-[7px] font-semibold uppercase tracking-wider opacity-55">
-                          {muscle.region}
+                          {muscle.region}{anatomyMode === "exercise-volume" ? ` · ${anatomyDemoExercises[muscle.id] ?? 0} ex.` : anatomyMode === "set-volume" ? ` · ${anatomyDemoSets[muscle.id] ?? 0} séries` : ""}
                         </span>
                       </button>
                     ))}
@@ -814,57 +740,59 @@ export default function LandingPublica() {
                 </div>
                 <div className="mt-7 rounded-2xl bg-[#1b2920] p-5 text-white">
                   <p className="text-[8px] font-bold uppercase tracking-[.18em] text-white/40">
-                    Região selecionada
+                    {selectedMuscleId ? "Região selecionada" : "Filtro atual"}
                   </p>
                   <p className="mt-2 text-xl font-black tracking-[-.04em]">
-                    {selectedMuscle?.name ?? "Grupo muscular"}
+                    {selectedMuscle?.name ?? "Todos os grupos"}
                   </p>
                   <p className="mt-1 text-[9px] text-white/45">
-                    {selectedMuscle?.region ?? "Anatomia"} · destaque no modelo
-                    3D
+                    {selectedMuscle ? `${selectedMuscle.region} · ${anatomyDemoExercises[selectedMuscle.id] ?? 0} exercícios ilustrativos` : "Clique em um músculo para filtrar"}
                   </p>
+                  <button type="button" onClick={() => setSelectedMuscleId(null)} disabled={!selectedMuscleId} className="mt-3 rounded-full border border-white/20 px-3 py-1.5 text-[8px] font-bold text-white/75 transition hover:bg-white/10 disabled:opacity-35">Ver todos / Limpar filtro</button>
                 </div>
               </div>
 
-              <div className="relative min-h-[430px] bg-[#f1f3f5] p-3 sm:min-h-[570px] sm:p-5">
+              <div className="relative min-h-[430px] bg-[#26352f] p-3 sm:min-h-[570px] sm:p-5">
                 {showAnatomy ? (
                   <Suspense
                     fallback={
-                      <div className="grid h-[430px] place-items-center text-[11px] font-semibold text-[#7b8377] sm:h-[530px]">
+                      <div className="grid h-[430px] place-items-center text-[11px] font-semibold text-white/65 sm:h-[530px]">
                         Preparando o modelo anatômico 3D…
                       </div>
                     }
                   >
-                    <Anatomia3DViewer
-                      sex={anatomySex}
+                    <MuscleViewer3D
                       selectedMuscleId={selectedMuscleId}
                       onMuscleSelected={handleMuscleSelected}
+                      coveredMuscleIds={anatomyCovered}
+                      volumeByMuscle={anatomyDemoVolume}
+                      mode={anatomyMode}
+                      heightClassName="h-[430px] sm:h-[530px]"
                     />
                   </Suspense>
                 ) : (
-                  <div className="grid h-[430px] place-items-center sm:h-[530px]">
+                  <div className="grid h-[430px] place-items-center text-white/70 sm:h-[530px]">
                     <div className="text-center">
-                      <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-white text-[#718a4b] shadow-lg">
+                      <span className="mx-auto grid h-14 w-14 place-items-center rounded-2xl bg-white/10 text-white shadow-lg">
                         <BsActivity size={24} />
                       </span>
-                      <p className="mt-4 text-[11px] font-extrabold text-[#5f6a5b]">
+                      <p className="mt-4 text-[11px] font-extrabold text-white/85">
                         O modelo 3D será carregado nesta área
                       </p>
-                      <p className="mt-1 text-[9px] text-[#92998e]">
+                      <p className="mt-1 text-[9px] text-white/45">
                         Role até aqui para iniciar a visualização
                       </p>
                     </div>
                   </div>
                 )}
-                <span className="pointer-events-none absolute right-7 top-7 rounded-full border border-white/70 bg-white/80 px-3 py-2 text-[8px] font-black uppercase tracking-[.15em] text-[#73806a] shadow-sm">
+                <span className="pointer-events-none absolute right-7 top-7 rounded-full border border-white/15 bg-black/20 px-3 py-2 text-[8px] font-black uppercase tracking-[.15em] text-white/75 shadow-sm">
                   3D · Anatomia muscular
                 </span>
               </div>
             </div>
           </div>
           <p className="mt-4 text-center text-[8px] leading-5 text-[#8a9185]">
-            Visualização anatômica para exploração educativa. A prescrição de
-            exercícios é definida pela equipe responsável.
+            Demonstração visual ilustrativa, sem vínculo com prescrições de alunos reais. A prescrição de exercícios é definida pela equipe responsável.
           </p>
         </div>
       </section>

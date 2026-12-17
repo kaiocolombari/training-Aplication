@@ -6,6 +6,7 @@ public sealed class ConvitePersonal
     public Guid PersonalId { get; set; }
     public Guid CriadoPorUsuarioId { get; set; }
     public string TokenHash { get; set; } = string.Empty;
+    public string? TokenProtegido { get; set; }
     public string? Apelido { get; set; }
     public DateTime CriadoEm { get; set; }
     public DateTime ExpiraEm { get; set; }

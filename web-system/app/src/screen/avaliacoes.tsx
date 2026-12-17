@@ -1,5 +1,5 @@
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { useNavigate, useNavigation } from "react-router";
 import { useAvaliacao } from "../context/avaliacaoContext";
 import { LoadingState } from "../components/LoadingState";
 import {
@@ -39,10 +39,13 @@ const nomeAcao = (acao: string) => {
 
 export default function Avaliacoes() {
     const navigate = useNavigate();
+    const navigation = useNavigation();
     const { avaliacao, alunoSelecionadoId, carregarAvaliacao, alteracoesPendentes } =
         useAvaliacao();
 
     const [criando, setCriando] = useState(false);
+    const [abrindoAvaliacaoId, setAbrindoAvaliacaoId] = useState<string | null>(null);
+    const abrindoAvaliacaoRef = useRef(false);
     const [historicoId, setHistoricoId] = useState<string | null>(null);
     const [historico, setHistorico] = useState<AvaliacaoHistoricoApi[]>([]);
     const [carregandoHistorico, setCarregandoHistorico] = useState(false);
@@ -50,6 +53,19 @@ export default function Avaliacoes() {
 
     const avaliacoes = [...avaliacao.avaliacoes].sort((a, b) => b.numero - a.numero);
     const selecionadaHistorico = avaliacoes.find(item => item.id === historicoId);
+
+    useEffect(() => {
+        if (navigation.state !== "idle" || !abrindoAvaliacaoRef.current) return;
+        abrindoAvaliacaoRef.current = false;
+        setAbrindoAvaliacaoId(null);
+    }, [navigation.state]);
+
+    const abrirAvaliacao = (id: string) => {
+        if (abrindoAvaliacaoRef.current) return;
+        abrindoAvaliacaoRef.current = true;
+        setAbrindoAvaliacaoId(id);
+        navigate(`/avaliacoes/${id}`);
+    };
 
     useEffect(() => {
         if (!historicoId) {
@@ -268,10 +284,19 @@ export default function Avaliacoes() {
                                 <div className="mt-auto flex gap-2 pt-5">
                                     <button
                                         type="button"
-                                        onClick={() => navigate(`/avaliacoes/${item.id}`)}
-                                        className="flex-1 rounded-md bg-[var(--accent)] px-3 py-2 text-xs font-semibold text-[var(--on-accent)] hover:bg-[var(--accent-hover)]"
+                                        onClick={() => abrirAvaliacao(item.id)}
+                                        disabled={abrindoAvaliacaoId !== null}
+                                        aria-busy={abrindoAvaliacaoId === item.id}
+                                        className="flex flex-1 items-center justify-center gap-2 rounded-md bg-[var(--accent)] px-3 py-2 text-xs font-semibold text-[var(--on-accent)] transition hover:bg-[var(--accent-hover)] disabled:cursor-wait disabled:opacity-65"
                                     >
-                                        Abrir avaliação
+                                        {abrindoAvaliacaoId === item.id ? (
+                                            <>
+                                                <span aria-hidden="true" className="size-3.5 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                                                <span aria-live="polite">Abrindo avaliação...</span>
+                                            </>
+                                        ) : (
+                                            "Abrir avaliação"
+                                        )}
                                     </button>
                                     <button
                                         type="button"

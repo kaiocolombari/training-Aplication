@@ -1,4 +1,4 @@
-import type { Student } from "./types";
+import type { Student } from "../domain/types";
 
 export interface RosterCoverage {
   total: number;

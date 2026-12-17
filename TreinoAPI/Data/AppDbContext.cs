@@ -47,6 +47,7 @@ public class AppDbContext : DbContext
     public DbSet<CargaExercicio> CargasExercicios { get; set; }
     public DbSet<Treino> Treinos { get; set; }
     public DbSet<TreinoExercicio> TreinosExercicios { get; set; }
+    public DbSet<TreinoGrupoMuscular> TreinoGruposMusculares { get; set; }
     public DbSet<TreinoExercicioVariacao> TreinoExercicioVariacoes { get; set; }
     public DbSet<ExercicioCatalogo> ExerciciosCatalogo { get; set; }
     public DbSet<ExercicioSinonimo> ExerciciosSinonimos { get; set; }
@@ -360,6 +361,8 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<RegistroAuditoria>()
             .HasIndex(r => r.CriadoEm);
         modelBuilder.Entity<RegistroAuditoria>()
+            .HasIndex(r => new { r.RecursoId, r.CriadoEm, r.Id });
+        modelBuilder.Entity<RegistroAuditoria>()
             .HasIndex(r => new { r.UsuarioId, r.CriadoEm });
 
         modelBuilder.Entity<PersonalAluno>()
@@ -516,6 +519,14 @@ public class AppDbContext : DbContext
             .WithMany(te => te.Variacoes)
             .HasForeignKey(v => v.TreinoExercicioId)
             .OnDelete(DeleteBehavior.Cascade);
+
+        modelBuilder.Entity<TreinoGrupoMuscular>(entity =>
+        {
+            entity.HasKey(item => new { item.TreinoId, item.GrupoMuscularId });
+            entity.Property(item => item.GrupoMuscularId).HasMaxLength(40);
+            entity.HasOne<Treino>().WithMany().HasForeignKey(item => item.TreinoId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
 
         modelBuilder.Entity<Periodizacao>()
             .HasOne(p => p.Aluno)

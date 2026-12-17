@@ -221,8 +221,7 @@ export default function CadastroApp() {
   );
   const [dayNotes, setDayNotes] = useState<Record<string, string>>({});
   const [noteDraft, setNoteDraft] = useState("");
-  const [selectedMuscleId, setSelectedMuscleId] = useState("peitoral");
-  const [anatomySex, setAnatomySex] = useState<"male" | "female">("male");
+  const [selectedMuscleId, setSelectedMuscleId] = useState("esterocostal");
   const [muscleMonth, setMuscleMonth] = useState(
     () => new Date(new Date().getFullYear(), new Date().getMonth(), 1),
   );
@@ -1890,21 +1889,10 @@ export default function CadastroApp() {
                         Selecione uma região
                       </h2>
                     </div>
-                    <div className="flex rounded-full bg-[#f1f3ed] p-1">
-                      {(["male", "female"] as const).map((sex) => (
-                        <button
-                          key={sex}
-                          onClick={() => setAnatomySex(sex)}
-                          className={`rounded-full px-4 py-2 text-[9px] font-extrabold ${anatomySex === sex ? "bg-[#1b2920] text-white" : "text-[#7e887b]"}`}
-                        >
-                          {sex === "male" ? "Masculino" : "Feminino"}
-                        </button>
-                      ))}
-                    </div>
+                    <span className="rounded-full bg-[#f1f3ed] px-3 py-2 text-[9px] font-extrabold text-[#7e887b]">Écorché · anatomia masculina</span>
                   </div>
                   <div className="mt-4">
                     <Anatomia3DViewer
-                      sex={anatomySex}
                       selectedMuscleId={selectedMuscleId}
                       onMuscleSelected={setSelectedMuscleId}
                     />

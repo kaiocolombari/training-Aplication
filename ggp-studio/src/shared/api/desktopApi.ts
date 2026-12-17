@@ -1,5 +1,5 @@
-import type { SessionUser } from "./types";
-import type { RosterCoverage } from "./analytics";
+import type { SessionUser } from "../domain/types";
+import type { RosterCoverage } from "../analytics/analytics";
 import { invoke } from "@tauri-apps/api/core";
 
 export interface Bootstrap {
@@ -30,6 +30,25 @@ export interface LocalOperation {
   createdAt: string;
 }
 
+export interface SyncCursor {
+  since: string;
+  afterId: string;
+}
+
+export interface SyncChangePage {
+  items: { id: string; resourceId: string | null; method: string; route: string; action: string; changedAt: string }[];
+  hasMore: boolean;
+  nextCursor: SyncCursor | null;
+}
+
+export interface AppLogEntry {
+  id: number;
+  level: "INFO" | "WARN" | "ERROR";
+  event: string;
+  details: string | null;
+  createdAt: string;
+}
+
 export const desktopApi = {
   bootstrap: () => invoke<Bootstrap>("bootstrap"),
   setBaseUrl: (url: string) => invoke<string>("set_api_base_url", { url }),
@@ -43,6 +62,9 @@ export const desktopApi = {
     invoke<T>("api_mutate", { method, path, body: body ?? null }),
   cached: <T,>(path: string) => invoke<ApiResource<T> | null>("get_cached_resource", { path }),
   localStatus: () => invoke<LocalStatus>("local_status"),
+  getSyncCursor: () => invoke<string | null>("get_sync_cursor"),
+  setSyncCursor: (cursor: SyncCursor) => invoke<void>("set_sync_cursor", { cursor: JSON.stringify(cursor) }),
+  appLogs: (limit = 100) => invoke<AppLogEntry[]>("list_app_logs", { limit }),
   queueOperation: (aggregateType: string, aggregateId: string, operation: string, payload: unknown, state: "pending" | "unknown") =>
     invoke<string>("queue_local_operation", { aggregateType, aggregateId, operation, payload, state }),
   localOperations: () => invoke<LocalOperation[]>("list_local_operations"),

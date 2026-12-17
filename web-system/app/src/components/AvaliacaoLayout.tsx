@@ -1,11 +1,24 @@
 
-import { Navigate, Outlet, useLocation, useNavigate } from "react-router";
+import { Navigate, Outlet, useLocation, useNavigate, useNavigation } from "react-router";
 import { useEffect, useState } from "react";
 import NavTool from "../components/navTool";
 import { useAvaliacao } from "../context/avaliacaoContext";
 import { cadastroService, mapearAvaliacaoApiParaFisica } from "../service/cadastroService";
 import { API_READ_FINISHED_EVENT, API_READ_STARTED_EVENT } from "../service/api";
 import { LoadingState } from "./LoadingState";
+
+const ROTAS_DA_AVALIACAO = new Set([
+    "/comparacao",
+    "/prescricao",
+    "/periodizacao",
+    "/volume",
+    "/intensidade",
+    "/salvar",
+]);
+
+function pertenceAoFluxoDeAvaliacao(pathname: string) {
+    return pathname === "/avaliacoes" || pathname.startsWith("/avaliacoes/") || ROTAS_DA_AVALIACAO.has(pathname);
+}
 
 export default function AvaliacaoLayout() {
     const {
@@ -20,6 +33,7 @@ export default function AvaliacaoLayout() {
     } = useAvaliacao();
     const navigate = useNavigate();
     const location = useLocation();
+    const navigation = useNavigation();
     const [tema] = useState<"light" | "dark">(() => {
         if (typeof window === "undefined") return "light";
 
@@ -31,6 +45,8 @@ export default function AvaliacaoLayout() {
     const [erroCriacaoFicha, setErroCriacaoFicha] = useState("");
     const [requisicoesApiPendentes, setRequisicoesApiPendentes] = useState(0);
     const [mostrarLoadingApi, setMostrarLoadingApi] = useState(false);
+    const destinoNavegacao = navigation.location?.pathname ?? "";
+    const navegandoEntreEtapas = navigation.state !== "idle" && pertenceAoFluxoDeAvaliacao(destinoNavegacao);
 
     useEffect(() => {
         const iniciar = () => setRequisicoesApiPendentes(atual => atual + 1);
@@ -128,7 +144,7 @@ export default function AvaliacaoLayout() {
             <div className="flex min-h-screen w-full items-start">
                 <NavTool />
 
-                <main className="min-w-0 flex-1 pb-32 md:pb-0">
+                <main aria-busy={navegandoEntreEtapas} className="min-w-0 flex-1 pb-32 md:pb-0">
                     <div className="sticky top-0 z-30 flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border)] bg-[var(--surface-raised)]/95 px-4 py-2.5 backdrop-blur md:px-6">
                         <div className="min-w-0">
                             <p className="text-[9px] font-bold uppercase tracking-[0.14em] text-[var(--text-muted)]">Atendimento atual</p>
@@ -150,6 +166,17 @@ export default function AvaliacaoLayout() {
                             </button>
                         </div>
                     </div>
+                    {navegandoEntreEtapas && (
+                        <div
+                            role="status"
+                            aria-live="polite"
+                            className="flex items-center gap-2 border-b border-[var(--border)] bg-[var(--accent-soft)] px-5 py-2 text-[11px] font-medium text-[var(--accent-text)]"
+                        >
+                            <span aria-hidden="true" className="size-3.5 shrink-0 animate-spin rounded-full border-2 border-current border-t-transparent" />
+                            {destinoNavegacao.startsWith("/avaliacoes/") ? "Abrindo avaliação..." : "Carregando etapa..."}
+                            <span className="text-[var(--text-muted)]">Aguarde um instante.</span>
+                        </div>
+                    )}
                     {mostrarLoadingApi && (
                         <div className="border-b border-[var(--border)] bg-[var(--accent-soft)] px-5 py-2 text-[var(--accent-text)]">
                             <LoadingState label="Carregando dados da API..." className="justify-start text-[11px] font-medium" />

@@ -82,7 +82,7 @@ export default function ProtectedLayout() {
     }
 
     return (
-        <div key={location.pathname} className="route-enter">
+        <div className="route-enter">
             <Outlet />
         </div>
     );

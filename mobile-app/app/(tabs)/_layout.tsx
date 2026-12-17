@@ -3,6 +3,7 @@ import { Activity, CalendarDays, ChartNoAxesCombined, House, UserRound } from "l
 import { useEffect } from "react";
 import type { ColorValue } from "react-native";
 import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 function TabIcon({ icon: Icon, color, size, focused }: { icon: typeof House; color: ColorValue; size: number; focused: boolean }) {
   const scale = useSharedValue(focused ? 1.08 : 1);
@@ -22,17 +23,22 @@ function TabIcon({ icon: Icon, color, size, focused }: { icon: typeof House; col
 }
 
 export default function TabLayout() {
+  const insets = useSafeAreaInsets();
+  const bottomInset = Math.max(insets.bottom, 8);
   return (
     <Tabs
       screenOptions={{
         headerShown: false,
+        tabBarHideOnKeyboard: false,
+        tabBarShowLabel: true,
         tabBarActiveTintColor: "#17211B",
         tabBarInactiveTintColor: "#92968E",
         tabBarLabelStyle: { fontSize: 10, fontWeight: "700", marginTop: 2 },
         tabBarStyle: {
-          height: 82,
-          paddingTop: 10,
-          paddingBottom: 12,
+          display: "flex",
+          height: 66 + bottomInset,
+          paddingTop: 8,
+          paddingBottom: bottomInset,
           backgroundColor: "#FBFAF7",
           borderTopColor: "#E3E0D8",
           borderTopWidth: 1,

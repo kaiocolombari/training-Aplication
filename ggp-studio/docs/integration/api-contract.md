@@ -22,6 +22,10 @@
 - GET `/api/treinos/{treinoId}/execucoes`
 - GET `/api/avaliacoes/{avaliacaoId}/historico`
 - GET `/api/auditoria` (ADMIN; aceita busca, tipo, datas e paginação)
+- GET `/api/personal/acompanhamento` (ADMIN/PERSONAL; indicadores operacionais de sessões, revisões, alertas e pendências)
+- GET `/api/sync/changes?since={isoDate}&afterId={guid}&limit=500` (ADMIN/PERSONAL; metadados de auditoria filtrados por IDs de alunos acessíveis)
+- GET `/api/anamneses`, `/api/testecarga` e `/api/carga-exercicio/teste-carga/{testeCargaId}`
+- GET `/api/avaliacoes/{avaliacaoId}/perimetro` e `/api/avaliacoes/{avaliacaoId}/dobras-cutaneas`
 
 ## Escritas
 - POST `/api/treinos/{alunoId}` recebe `{ nome }`.
@@ -33,9 +37,16 @@
 - POST `/api/periodizacao-dias/{diaId}/treinos` recebe `treinoId` e `ordem`; a API valida que o treino pertence ao mesmo aluno do ciclo.
 - POST `/api/periodizacao-semanas/{semanaId}/volumes` recebe `grupoMuscularId`, `seriesDiretas` e `seriesLivres`.
 - PUT `/api/treinos/{treinoId}/execucoes/atual` recebe `sessionId`, data, tempos e exercícios/séries executados.
+- POST `/api/anamneses/{alunoId}` recebe `tipo`, `objetivo` e `observacoes`.
+- POST `/api/avaliacoes/{avaliacaoId}/perimetro` recebe as medidas definidas em `CriarPerimetroDTO`.
+- POST `/api/avaliacoes/{avaliacaoId}/dobras-cutaneas` recebe `medida` e os campos de `CriarDobraCutaneaDTO`.
+- POST `/api/testecarga/{alunoId}` recebe `numero` e `realizadaEm`; POST `/api/carga-exercicio/{testeCargaId}` recebe `exercicio`, `repeticoes` e `carga`.
 
 ## Segurança e consistência
 A allowlist de métodos/rotas está no processo Rust. O backend continua sendo autoridade de autorização. A captura de execução usa `SessionId`, coluna com índice único no backend; `ExecucaoTreinoService` procura e atualiza a sessão pelo mesmo identificador, desde que ela pertença ao treino informado. Isso dá deduplicação específica para sessão de treino. Os demais POSTs não fornecem idempotência genérica nem revisão otimista. O cliente não repete automaticamente escrita após falha de rede e não habilita replay offline.
+
+## Feed incremental do Studio
+`GET /api/sync/changes` é restrito a ADMIN/PERSONAL e usa `OwnershipService.GetAccessibleAlunoIdsAsync` para limitar os registros cujo `RecursoId` corresponde diretamente a um aluno acessível. O payload contém somente metadados (ID da auditoria, ID do recurso/aluno, método, rota, ação e data); não retorna corpo da alteração. O cursor é composto por `since` e `afterId`; `limit` é limitado a 500. O cliente atualiza os recursos pelos endpoints normais, que continuam aplicando autorização e ownership. Alterações em entidades filhas sem o ID do aluno propagado para `RecursoId` podem não invalidar o cache nesta versão. Esse feed é uma trilha incremental de invalidação/refresh, não uma API delta de entidades e não substitui controle otimista de versão.
 
 ## Sincronização de sessão entre clientes
 - Todos os clientes usam a mesma API e o mesmo contrato de tokens Bearer/refresh; o site usa cookies HttpOnly + antiforgery.
@@ -53,3 +64,5 @@ A allowlist de métodos/rotas está no processo Rust. O backend continua sendo a
 - Chaves de cache incluem o ID do usuário autenticado; a tela de configurações contabiliza apenas os recursos dessa identidade.
 - Limpeza por TTL (30 dias) e limite (200 recursos) são executados por usuário; SQLite usa WAL e `synchronous=NORMAL`.
 - Respostas de escrita invalidam o cache daquela identidade. Não existe replay automático de POSTs offline; execuções podem ser repetidas pelo mesmo `SessionId`, mas outras criações exigem conferência manual.
+- Cursor incremental é armazenado em `settings` sob chave com ID do usuário, evitando compartilhar a posição de sincronização entre contas locais.
+- Logs locais guardam eventos operacionais sem tokens ou senhas e retêm no máximo os 5.000 eventos mais recentes.

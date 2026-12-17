@@ -28,6 +28,11 @@ public sealed class ConvitesController(ConvitePersonalService service) : Control
     public async Task<IActionResult> Meus() => Ok(await service.ListarMeusAsync());
 
     [Authorize(Roles = "PERSONAL,ADMIN")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
+    [HttpGet("{id:guid}/link")]
+    public async Task<IActionResult> ObterLink(Guid id) => Ok(new { token = await service.ObterLinkAsync(id) });
+
+    [Authorize(Roles = "PERSONAL,ADMIN")]
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Revogar(Guid id)
     {
@@ -35,7 +40,7 @@ public sealed class ConvitesController(ConvitePersonalService service) : Control
         return NoContent();
     }
 
-    [Authorize(Roles = "ADMIN")]
-    [HttpGet("equipe")]
-    public async Task<IActionResult> Equipe() => Ok(await service.ObterResumoEquipeAsync());
+    [Authorize(Roles = "ADMIN,PERSONAL")]
+    [HttpGet("historico")]
+    public async Task<IActionResult> Historico() => Ok(await service.ObterHistoricoAsync());
 }

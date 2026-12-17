@@ -198,6 +198,7 @@ public sealed class EmailService
             var consulta = _db.Usuarios.AsNoTracking()
                 .Where(u => u.Tipo == TipoUsuario.ALUNO &&
                     u.Aluno != null &&
+                    u.Ativo &&
                     u.Aluno.StatusCadastro == StatusCadastroAluno.APROVADO &&
                     u.Email != "");
 
@@ -266,7 +267,7 @@ public sealed class EmailService
             throw DomainException.BadRequest("A mensagem deve conter entre 3 e 12.000 caracteres.");
 
         var consulta = _db.Usuarios.AsNoTracking()
-            .Where(u => ids.Contains(u.Id) &&
+            .Where(u => ids.Contains(u.Id) && u.Ativo &&
                 (u.Tipo == TipoUsuario.PERSONAL ||
                  (u.Tipo == TipoUsuario.ALUNO && u.Aluno != null && u.Aluno.StatusCadastro == StatusCadastroAluno.APROVADO)));
 

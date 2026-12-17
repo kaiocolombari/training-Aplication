@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { router } from "expo-router";
 import { Fingerprint, LockKeyhole, Mail, Eye, EyeOff, Dumbbell, ArrowRight, MessageCircle } from "lucide-react-native";
 import { KeyboardAvoidingView, Linking, Modal, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -79,6 +80,7 @@ export default function LoginScreen() {
     setLoading(true);
     try {
       await login({ email: email.trim(), senha: password, termosVersao: terms.versao }, rememberMe, enableBiometric);
+      router.replace("/(tabs)");
       console.info("[AUTH][screen] login flow completed");
     } catch (cause) {
       console.warn("[AUTH][screen] login failed", {

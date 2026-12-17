@@ -1,0 +1,6 @@
+import type { LocalOperation } from "../../shared/api/desktopApi";
+import { formatDate } from "../../shared/utils/formatDate";
+
+export function OutboxPanel({ operations, onDiscard }: { operations: LocalOperation[]; onDiscard: (id: string) => void }) {
+  return <section className="panel outbox-panel"><div className="panel-heading"><div><span className="eyebrow">OFFLINE OUTBOX</span><h3>Rascunhos e operações pendentes</h3><p>Operações locais protegidas por conta. Não há reenvio automático nesta versão.</p></div><span className="read-only-chip">{operations.length} itens</span></div>{operations.map((operation) => <div className="outbox-row" key={operation.id}><div><strong>{operation.operation}</strong><small>{operation.aggregateType} · {operation.aggregateId}</small><small>{formatDate(operation.createdAt)}</small></div><span className={`state-chip ${operation.state === "pending" ? "pending" : "active"}`}>{operation.state === "pending" ? "Pendente" : "Resultado incerto"}</span><button className="button button-secondary" onClick={() => onDiscard(operation.id)}>Descartar</button></div>)}{operations.length === 0 && <div className="empty-state">Nenhuma operação local pendente.</div>}</section>;
+}
