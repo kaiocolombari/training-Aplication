@@ -49,13 +49,18 @@ import { SkeletonBlock, SkeletonPulse } from "@/components/Skeletons";
 import { ExerciseVideoPlayer } from "@/components/ExerciseVideoPlayer";
 import { ExerciseImageSlideshow } from "@/components/ExerciseImageSlideshow";
 import { NetworkStatusBanner } from "@/components/NetworkStatusBanner";
-import { useWorkout } from "@/context/WorkoutContext";
+import { useWorkout, type SessionSet } from "@/context/WorkoutContext";
 import { useStudentData } from "@/context/StudentDataContext";
 import {
   cancelAppNotifications,
   scheduleCardioMilestones,
 } from "@/services/notifications";
 import { BlurView } from "expo-blur";
+
+function hasPerformanceData(set: SessionSet) {
+  return set.hasRecorded && ((set.recordedFields.includes("reps") && set.reps > 0)
+    || (set.recordedFields.includes("load") && set.load > 0));
+}
 
 if (Platform.OS === "android") {
   UIManager.setLayoutAnimationEnabledExperimental?.(true);
@@ -291,6 +296,7 @@ export default function WorkoutExecutionScreen() {
     resumeRestStopwatch,
     restartRestStopwatch,
     saveCurrentSetAndAdvance,
+    applyPrescriptionToCurrentSet,
     prepareWorkoutSummary,
     updateCardioTimer,
     saveAndPause,
@@ -692,7 +698,15 @@ export default function WorkoutExecutionScreen() {
     </Modal>
   );
 
-  function advanceSet(usePrescription: boolean) {
+  function advanceSet(usePrescription: boolean, allowUnrecorded = false) {
+    if (!usePrescription && !allowUnrecorded && set && !hasPerformanceData(set)) {
+      Alert.alert("Série sem registro", "Você concluiu esta série, mas não informou os valores realizados. Quer voltar, copiar a prescrição ou avançar sem registrar?", [
+        { text: "Voltar e preencher", style: "cancel" },
+        { text: "Usar prescrição", onPress: () => advanceSet(true, true) },
+        { text: "Avançar sem registro", style: "destructive", onPress: () => advanceSet(false, true) },
+      ]);
+      return;
+    }
     animateLayoutChange();
     setFeedbackExpanded(false);
     saveCurrentSetAndAdvance(usePrescription);
@@ -828,10 +842,12 @@ export default function WorkoutExecutionScreen() {
             </View>
             <Text className="mt-5 text-[9px] font-extrabold uppercase tracking-[1.7px] text-lime">SESSÃO FINALIZADA</Text>
             <Text className="mt-2 text-[27px] font-black tracking-[-1px] text-white">
-              {completedSets === totalSets ? "Parabéns! Você conseguiu." : "Boa! Você deu mais um passo."}
+              {!session.exercises.some((item) => item.sets.some(hasPerformanceData)) ? "Treino encerrado. Sua execução não foi registrada." : completedSets === totalSets ? "Parabéns! Você conseguiu." : "Boa! Você deu mais um passo."}
             </Text>
             <Text className="mt-2 text-[11px] leading-5 text-white/60">
-              {completedSets === totalSets
+              {!session.exercises.some((item) => item.sets.some(hasPerformanceData))
+                ? `Você encerrou ${session.workoutName} sem informar os valores realizados. A prescrição continuará disponível apenas como referência para seu personal.`
+                : completedSets === totalSets
                 ? `Você concluiu ${session.workoutName}. Confira abaixo como sua execução se comparou ao planejamento.`
                 : `Você encerrou ${session.workoutName} com ${completedSets} de ${totalSets} séries concluídas. Veja o que foi realizado e o que ficou pendente.`}
             </Text>
@@ -884,6 +900,12 @@ export default function WorkoutExecutionScreen() {
             </View>
           ) : (
             <View className="mt-4">
+              {!session.exercises.some((item) => item.sets.some(hasPerformanceData)) ? (
+                <View className="mb-3 rounded-2xl border border-[#E8CBA8] bg-[#FFF5E9] p-4">
+                  <Text className="text-[11px] font-extrabold text-[#895B2B]">Execução ainda não registrada</Text>
+                  <Text className="mt-1 text-[10px] leading-4 text-[#795F43]">Você encerrou sem informar os valores realizados. A prescrição abaixo é apenas uma referência e não será contabilizada como execução.</Text>
+                </View>
+              ) : null}
               <View className="mb-3 flex-row items-center justify-between">
                 <Text className="text-[13px] font-black text-ink">Prescrito x realizado</Text>
                 <Tag tone="lime">COMPARATIVO</Tag>
@@ -901,18 +923,23 @@ export default function WorkoutExecutionScreen() {
                     <View key={`${item.id}-summary-${index}`} className="mt-3 border-t border-[#F0EEE8] pt-3">
                       <Text className="mb-2 text-[9px] font-extrabold uppercase tracking-[1px] text-[#858A82]">SÉRIE {index + 1} · {entry.completed ? "CONCLUÍDA" : entry.hasRecorded ? "REGISTRO PARCIAL" : "NÃO REALIZADA"}</Text>
                       <View className="flex-row gap-2">
-                        <View className="flex-1 rounded-xl bg-[#F3F2EC] p-3">
+                        <View className={`${entry.hasRecorded ? "flex-1" : "flex-[0.8] opacity-75"} rounded-xl bg-[#F3F2EC] p-3`}>
                           <Text className="text-[8px] font-extrabold uppercase tracking-[0.8px] text-[#858A82]">PRESCRITO</Text>
                           <Text className="mt-1 text-[11px] font-black text-ink">{item.prescriptionMissingFields?.includes("reps") ? "Repetições não informadas" : `${entry.targetReps} reps`}</Text>
                           <Text className="mt-1 text-[9px] text-[#687064]">{item.prescriptionMissingFields?.includes("load") ? "Carga não informada" : `${entry.targetLoad} kg`} · {item.prescriptionMissingFields?.includes("rir") ? "RIR não informado" : `RIR ${entry.targetRir}`}</Text>
                           <Text className="mt-1 text-[9px] text-[#687064]">Descanso: {item.prescriptionMissingFields?.includes("rest") ? "Não informado" : item.rest}</Text>
                         </View>
-                        <View className="flex-1 rounded-xl bg-[#E8EDDE] p-3">
+                        <View className={`${entry.hasRecorded ? "flex-1" : "flex-[1.2] border border-dashed border-[#D8C5A8] bg-[#FFFAF3]"} rounded-xl p-3`}>
                           <Text className="text-[8px] font-extrabold uppercase tracking-[0.8px] text-[#526447]">REALIZADO</Text>
-                          <Text className="mt-1 text-[11px] font-black text-ink">{entry.completed || entry.hasRecorded ? `${entry.reps} reps` : "—"}</Text>
-                          <Text className="mt-1 text-[9px] text-[#526447]">{entry.completed || entry.hasRecorded ? `${entry.load} kg · +${entry.rir} RIR` : "Sem registro"}</Text>
-                          {entry.completed && !entry.hasRecorded ? <Text className="mt-1 text-[8px] font-semibold text-[#687064]">Valores prescritos utilizados</Text> : null}
-                          <Text className="mt-1 text-[9px] text-[#526447]">Descanso: {entry.actualRestSeconds > 0 ? formatTime(entry.actualRestSeconds) : "Não informado"}</Text>
+                          {hasPerformanceData(entry) ? <>
+                            <Text className="mt-1 text-[11px] font-black text-ink">{entry.recordedFields.includes("reps") ? `${entry.reps} reps` : "Repetições não informadas"}</Text>
+                            <Text className="mt-1 text-[9px] text-[#526447]">{entry.recordedFields.includes("load") ? `${entry.load} kg` : "Carga não informada"} · {entry.recordedFields.includes("rir") ? `RIR ${entry.rir}` : "RIR não informado"}</Text>
+                            {entry.usedPrescription ? <Text className="mt-1 text-[8px] font-semibold text-[#687064]">Prescrição confirmada pelo aluno</Text> : null}
+                            <Text className="mt-1 text-[9px] text-[#526447]">Descanso: {entry.actualRestSeconds > 0 ? formatTime(entry.actualRestSeconds) : "Não informado"}</Text>
+                          </> : <>
+                            <Text className="mt-1 text-[12px] font-black text-[#895B2B]">Não registrado</Text>
+                            <Text className="mt-1 text-[8px] leading-3 text-[#8C765C]">Prescrição mantida apenas como referência.</Text>
+                          </>}
                         </View>
                       </View>
                     </View>
@@ -1167,7 +1194,7 @@ export default function WorkoutExecutionScreen() {
                     <Text className="text-[9px] font-extrabold uppercase tracking-[1.4px] text-[#526447]">O QUE FOI FEITO</Text>
                     <Tag tone="lime">EDITÁVEL</Tag>
                   </View>
-                  <Text className="mt-2 text-[10px] leading-4 text-[#858A82]">Preencha os valores que realmente conseguiu executar. Os campos começam em zero.</Text>
+                  <Text className="mt-2 text-[10px] leading-4 text-[#858A82]">Preencha os valores que realmente conseguiu executar. A prescrição não será copiada automaticamente.</Text>
                   <View className="mt-3 flex-row gap-2">
                     <NumberField label="Carga realizada" value={set.load} unit="kg" decimals onChange={(load) => updateCurrentSet({ load })} />
                     <NumberField label="Repetições feitas" value={set.reps} unit="reps" onChange={(reps) => updateCurrentSet({ reps })} />
@@ -1206,12 +1233,20 @@ export default function WorkoutExecutionScreen() {
                     />
                     <Text className="mt-1 text-[9px] text-[#858A82]">Informe quantos segundos você realmente descansou nesta série.</Text>
                   </View>
+                  {!hasPerformanceData(set) && ["reps", "load", "rir"].some(field => !exercise.prescriptionMissingFields?.includes(field as "reps" | "load" | "rir")) ? (
+                    <View className="mt-3 rounded-xl border border-[#E8CBA8] bg-[#FFF8EF] p-3">
+                      <Text className="text-[9px] font-bold leading-4 text-[#795F43]">Ainda não há dados reais nesta série. Se você fez exatamente o que foi prescrito, copie os valores e confirme o registro.</Text>
+                      <Pressable onPress={() => { applyPrescriptionToCurrentSet(); Alert.alert("Prescrição preenchida", "Os valores foram copiados para o registro. Confira e conclua a série para enviá-los ao personal."); }} className="mt-2 h-10 items-center justify-center rounded-lg bg-[#E8EDDE]">
+                        <Text className="text-[9px] font-extrabold text-[#526447]">Preencher com a prescrição</Text>
+                      </Pressable>
+                    </View>
+                  ) : !hasPerformanceData(set) ? <Text className="mt-2 text-[9px] text-[#895B2B]">O personal não informou valores suficientes para copiar. Registre manualmente o que realizou.</Text> : set.usedPrescription ? <Text className="mt-2 text-[9px] font-semibold text-[#526447]">Valores prescritos copiados. Ao concluir a série, serão enviados como execução confirmada por você.</Text> : null}
                   <Pressable
                     accessibilityRole="button"
                     accessibilityLabel="Por que registrar os dados da série?"
                     onPress={() => Alert.alert(
                       "Como esses dados ajudam?",
-                      "Registre a carga, as repetições e o RIR que realmente realizou. Assim, seu personal consegue comparar o planejado com o executado e ajustar os próximos treinos. Se não alterar nenhum campo, a prescrição do personal será usada automaticamente.",
+                      "Registre a carga, as repetições e o RIR que realmente realizou. A prescrição só será copiada se você tocar em 'Preencher com a prescrição' ou 'Usar prescrição e avançar'.",
                       [{ text: "Entendi" }],
                     )}
                     className="mt-3 flex-row items-center gap-2 self-start rounded-full bg-[#E8EDDE] px-3 py-2"

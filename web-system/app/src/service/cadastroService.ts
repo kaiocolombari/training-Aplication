@@ -118,9 +118,9 @@ interface DiaApi { id: string; semanaId: string; data: string; diaSemana: number
 interface TreinoDiaApi { id: string; diaId: string; treinoId: string; ordem: number; }
 interface GrupoApi { id: string; nome: string; }
 interface VolumeApi { id: string; periodizacaoSemanaId: string; grupoMuscularId: string; seriesDiretas?: number | null; seriesLivres?: number | null; }
-interface ExecucaoSerieApi { id: string; numero: number; carga: number; repeticoes: number; rir?: number | null; descanso?: number | null; velocidade?: number | null; rpe?: number | null; clusterAtivo: boolean; clusterBlocos: number[]; dropSet: boolean; restPause: boolean; falha: boolean; }
-interface ExecucaoExercicioApi { id: string; treinoExercicioId?: string | null; nome: string; hardSets: number; intensidade: number; tonelagem: number; estimulo: number; series: ExecucaoSerieApi[]; }
-interface ExecucaoApi { id: string; treinoId: string; data: string; exercicios: ExecucaoExercicioApi[]; }
+interface ExecucaoSerieApi { id: string; numero: number; carga: number; repeticoes: number; cargaPrescrita?: number | null; repeticoesPrescritas?: string | null; rirPrescrito?: number | null; rir?: number | null; descanso?: number | null; descansoPrescrito?: number | null; concluida?: boolean; usouPrescricao?: boolean; prescricaoConfirmada?: boolean; velocidade?: number | null; rpe?: number | null; clusterAtivo: boolean; clusterBlocos: number[]; dropSet: boolean; restPause: boolean; falha: boolean; }
+interface ExecucaoExercicioApi { id: string; treinoExercicioId?: string | null; nome: string; musculo?: string | null; ordem?: number; seriesPrescritas?: number; variacaoId?: string | null; statusDor?: string; feedback?: string | null; hardSets: number; intensidade: number; tonelagem: number; estimulo: number; series: ExecucaoSerieApi[]; }
+interface ExecucaoApi { id: string; sessionId?: string | null; treinoId: string; data: string; inicio?: string | null; fim?: string | null; duracaoSegundos?: number | null; duracaoEsperadaMinutos?: number | null; tipoTreino?: string; statusRegistro?: string; duracaoPlanejadaCardioSegundos?: number | null; duracaoRealCardioSegundos?: number | null; exercicios: ExecucaoExercicioApi[]; }
 
 export interface CadastroCompletoApi {
     aluno: AlunoCompletoApi;

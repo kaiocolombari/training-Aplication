@@ -640,6 +640,8 @@ public class AppDbContext : DbContext
         modelBuilder.Entity<ExecucaoTreino>()
             .Property(e => e.TipoTreino).HasMaxLength(20).HasDefaultValue("strength");
         modelBuilder.Entity<ExecucaoTreino>()
+            .Property(e => e.StatusRegistro).HasMaxLength(32).HasDefaultValue("registrada");
+        modelBuilder.Entity<ExecucaoTreino>()
             .Property(e => e.SessionId).HasMaxLength(100);
         modelBuilder.Entity<ExecucaoTreino>()
             .HasIndex(e => e.SessionId).IsUnique();
@@ -670,6 +672,8 @@ public class AppDbContext : DbContext
             .WithMany(e => e.Series)
             .HasForeignKey(s => s.ExecucaoExercicioId)
             .OnDelete(DeleteBehavior.Cascade);
+        modelBuilder.Entity<ExecucaoSerie>()
+            .Property(s => s.RepeticoesPrescritas).HasMaxLength(32);
 
         modelBuilder.Entity<TreinoVolumeCiclo>()
             .Property(c => c.TreinoNomeSnapshot).HasMaxLength(140);

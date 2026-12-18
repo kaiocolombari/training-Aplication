@@ -30,6 +30,15 @@ function parseRestDurationSeconds(rest: string) {
   return Number.isFinite(numericValue) ? Math.max(0, Math.round(numericValue)) : 0;
 }
 
+function getPrescriptionFields(exercise: SessionExercise): SessionSet["recordedFields"] {
+  return (["reps", "load", "rir"] as const).filter(field => !exercise.prescriptionMissingFields?.includes(field));
+}
+
+function hasPerformanceRecord(set: SessionSet) {
+  return set.hasRecorded && ((set.recordedFields.includes("reps") && set.reps > 0)
+    || (set.recordedFields.includes("load") && set.load > 0));
+}
+
 export type SessionSet = {
   targetReps: string;
   targetLoad: number;
@@ -40,6 +49,8 @@ export type SessionSet = {
   actualRestSeconds: number;
   hasActualRestRecorded: boolean;
   hasRecorded: boolean;
+  recordedFields: Array<"reps" | "load" | "rir">;
+  usedPrescription: boolean;
   completed: boolean;
 };
 
@@ -93,6 +104,7 @@ export type WorkoutSubmissionPayload = {
   workoutKind: ActiveSession["workoutKind"];
   startedAt: string;
   finishedAt: string;
+  statusRegistro: "registrada" | "concluida_sem_registro";
   durationSeconds: number;
   expectedDurationMinutes: number;
   completedSets: number;
@@ -102,14 +114,15 @@ export type WorkoutSubmissionPayload = {
     variationId: string | null;
     name: string;
     muscle: string;
+    seriesPrescritas: number;
     prescribedRest: string;
     painStatus: SessionExercise["painStatus"];
     feedback: string;
     sets: Array<{
       setNumber: number;
       completed: boolean;
-      prescribed: { reps: string; load: number; rir: number; restSeconds: number };
-      performed: { reps: number | null; load: number | null; rir: number | null; restSeconds: number | null; usedPrescription: boolean };
+      prescribed: { reps: string | null; load: number | null; rir: number | null; restSeconds: number };
+      performed: { reps: number | null; load: number | null; rir: number | null; restSeconds: number | null; usedPrescription: boolean; prescriptionConfirmed: boolean };
     }>;
   }>;
   cardio: { plannedDurationSeconds: number; activityDurationSeconds: number | null } | null;
@@ -151,6 +164,7 @@ type WorkoutContextValue = {
   resumeRestStopwatch: () => void;
   restartRestStopwatch: () => void;
   saveCurrentSetAndAdvance: (usePrescription?: boolean) => void;
+  applyPrescriptionToCurrentSet: () => void;
   prepareWorkoutSummary: (cardioElapsedSeconds?: number) => void;
   updateCardioTimer: (patch: Partial<Pick<ActiveSession, "cardioTimerEnabled" | "cardioNotificationsEnabled" | "cardioStartedAt" | "cardioElapsedSeconds" | "cardioNotificationIds">>) => void;
   saveAndPause: () => Promise<void>;
@@ -178,13 +192,18 @@ export function buildWorkoutSubmissionPayload(session: ActiveSession): WorkoutSu
     finishedAt,
     durationSeconds,
     expectedDurationMinutes: session.expectedDurationMinutes,
-    completedSets: allSets.filter((set) => set.completed).length,
+    statusRegistro: allSets.some(hasPerformanceRecord)
+      || (session.workoutKind === "cardio" && session.cardioElapsedSeconds > 0)
+      ? "registrada"
+      : "concluida_sem_registro",
+    completedSets: allSets.filter((set) => set.completed && hasPerformanceRecord(set)).length,
     totalSets: allSets.length,
     exercises: session.exercises.map((exercise) => ({
       exerciseId: exercise.id,
       variationId: exercise.selectedVariationId,
       name: exercise.name,
       muscle: exercise.muscle,
+      seriesPrescritas: exercise.sets.length,
       prescribedRest: exercise.rest,
       painStatus: exercise.painStatus,
       feedback: exercise.feedback,
@@ -192,18 +211,18 @@ export function buildWorkoutSubmissionPayload(session: ActiveSession): WorkoutSu
         setNumber: index + 1,
         completed: set.completed,
         prescribed: {
-          reps: set.targetReps,
-          load: set.targetLoad,
-          rir: set.targetRir,
+          reps: exercise.prescriptionMissingFields?.includes("reps") ? null : set.targetReps,
+          load: exercise.prescriptionMissingFields?.includes("load") ? null : set.targetLoad,
+          rir: exercise.prescriptionMissingFields?.includes("rir") ? null : set.targetRir,
           restSeconds: parseRestDurationSeconds(exercise.rest),
         },
         performed: {
-          reps: session.workoutKind === "strength" && (set.hasRecorded ? set.reps > 0 : set.completed && !exercise.prescriptionMissingFields?.includes("reps")) ? set.reps : null,
-          load: session.workoutKind === "strength" && (set.hasRecorded ? set.load > 0 || !exercise.prescriptionMissingFields?.includes("load") : set.completed && !exercise.prescriptionMissingFields?.includes("load")) ? set.load : null,
-          rir: session.workoutKind === "strength" && (set.hasRecorded ? set.rir > 0 || !exercise.prescriptionMissingFields?.includes("rir") : set.completed && !exercise.prescriptionMissingFields?.includes("rir")) ? set.rir : null,
+          reps: session.workoutKind === "strength" && set.recordedFields.includes("reps") ? set.reps : null,
+          load: session.workoutKind === "strength" && set.recordedFields.includes("load") ? set.load : null,
+          rir: session.workoutKind === "strength" && set.recordedFields.includes("rir") ? set.rir : null,
           restSeconds: set.hasActualRestRecorded ? set.actualRestSeconds : null,
-          usedPrescription: session.workoutKind === "strength" && set.completed && !set.hasRecorded
-            && !exercise.prescriptionMissingFields?.some((field) => field === "reps" || field === "load" || field === "rir"),
+          usedPrescription: session.workoutKind === "strength" && set.usedPrescription,
+          prescriptionConfirmed: session.workoutKind === "strength" && set.usedPrescription,
         },
       })),
     })),
@@ -230,9 +249,9 @@ function buildCompletedSummary(session: ActiveSession): CompletedWorkoutSummary 
     exercises: session.exercises.map(exercise => ({
       name: exercise.name,
       muscle: exercise.muscle,
-      completedSets: exercise.sets.filter(set => set.completed).length,
-      totalReps: exercise.sets.filter(set => set.completed).reduce((sum, set) => sum + Math.max(0, set.reps), 0),
-      bestLoad: exercise.sets.filter(set => set.completed).reduce((best, set) => Math.max(best, set.load), 0),
+      completedSets: exercise.sets.filter(set => set.completed && hasPerformanceRecord(set)).length,
+      totalReps: exercise.sets.filter(set => set.completed && hasPerformanceRecord(set) && set.recordedFields.includes("reps")).reduce((sum, set) => sum + Math.max(0, set.reps), 0),
+      bestLoad: exercise.sets.filter(set => set.completed && hasPerformanceRecord(set) && set.recordedFields.includes("load")).reduce((best, set) => Math.max(best, set.load), 0),
     })),
   };
 }
@@ -395,11 +414,9 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
                 ...set,
                 actualRestSeconds: set.actualRestSeconds ?? 0,
                 hasActualRestRecorded: set.hasActualRestRecorded ?? false,
-                hasRecorded: set.hasRecorded ?? (
-                  set.load !== set.targetLoad
-                  || set.reps !== (Number.parseInt(set.targetReps, 10) || 10)
-                  || set.rir !== set.targetRir
-                ),
+                hasRecorded: set.hasRecorded ?? false,
+                recordedFields: set.recordedFields ?? (set.hasRecorded ? ["reps", "load", "rir"] : []),
+                usedPrescription: set.usedPrescription ?? false,
               })),
             })),
           } as ActiveSession);
@@ -487,6 +504,8 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
           actualRestSeconds: 0,
           hasActualRestRecorded: false,
           hasRecorded: false,
+          recordedFields: [],
+          usedPrescription: false,
           completed: false,
         })),
       })),
@@ -522,17 +541,14 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
           sets: exercise.sets.map((set, setIndex) => {
             if (setIndex !== current.currentSetIndex) return set;
             const recordsPerformance = "load" in safePatch || "reps" in safePatch || "rir" in safePatch;
-            const firstPerformanceEdit = recordsPerformance && !set.hasRecorded;
             return {
               ...set,
-              ...(firstPerformanceEdit ? {
-                reps: Number.parseInt(set.targetReps, 10) || set.reps,
-                load: set.targetLoad,
-                rir: set.targetRir,
-              } : {}),
               ...safePatch,
               ...(patch.actualRestSeconds !== undefined ? { hasActualRestRecorded: true } : {}),
               hasRecorded: set.hasRecorded || recordsPerformance,
+              recordedFields: recordsPerformance
+                ? [...new Set([...set.recordedFields, ...(["reps", "load", "rir"] as const).filter(field => field in safePatch)])]
+                : set.recordedFields,
             };
           }),
         };
@@ -594,14 +610,18 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
       if (!current || current.phase !== "rest") return current;
       const exercises = current.exercises.map((item, exerciseIndex) => {
         if (exerciseIndex !== current.currentExerciseIndex) return item;
+        const prescriptionFields = getPrescriptionFields(item);
         return {
           ...item,
           sets: item.sets.map((set, setIndex) => setIndex === current.currentSetIndex
             ? {
               ...set,
-              reps: usePrescription || !set.hasRecorded ? Number.parseInt(set.targetReps, 10) || set.reps : set.reps,
-              load: usePrescription || !set.hasRecorded ? set.targetLoad : set.load,
-              rir: usePrescription || !set.hasRecorded ? set.targetRir : set.rir,
+              reps: usePrescription && prescriptionFields.includes("reps") ? Number.parseInt(set.targetReps, 10) || set.reps : set.reps,
+              load: usePrescription && prescriptionFields.includes("load") ? set.targetLoad : set.load,
+              rir: usePrescription && prescriptionFields.includes("rir") ? set.targetRir : set.rir,
+              hasRecorded: set.hasRecorded || (usePrescription && prescriptionFields.length > 0),
+              recordedFields: usePrescription ? [...new Set([...set.recordedFields, ...prescriptionFields])] : set.recordedFields,
+              usedPrescription: (usePrescription && prescriptionFields.length > 0) || set.usedPrescription,
               completed: true,
             }
             : set),
@@ -638,6 +658,24 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
         restElapsedSeconds: 0,
         restStartedAt: null,
       };
+    });
+  }, []);
+
+  const applyPrescriptionToCurrentSet = useCallback(() => {
+    setActiveSession((current) => {
+      if (!current || current.workoutKind !== "strength") return current;
+      const exercises = current.exercises.map((exercise, exerciseIndex) => exerciseIndex !== current.currentExerciseIndex
+        ? exercise
+        : { ...exercise, sets: exercise.sets.map((set, setIndex) => setIndex !== current.currentSetIndex ? set : {
+          ...set,
+          ...(getPrescriptionFields(exercise).includes("reps") ? { reps: Number.parseInt(set.targetReps, 10) || 0 } : {}),
+          ...(getPrescriptionFields(exercise).includes("load") ? { load: set.targetLoad } : {}),
+          ...(getPrescriptionFields(exercise).includes("rir") ? { rir: set.targetRir } : {}),
+          hasRecorded: set.hasRecorded || getPrescriptionFields(exercise).length > 0,
+          recordedFields: [...new Set([...set.recordedFields, ...getPrescriptionFields(exercise)])],
+          usedPrescription: getPrescriptionFields(exercise).length > 0 || set.usedPrescription,
+        }) });
+      return { ...current, exercises };
     });
   }, []);
 
@@ -707,6 +745,8 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
             actualRestSeconds: 0,
             hasActualRestRecorded: false,
             hasRecorded: false,
+            recordedFields: [],
+            usedPrescription: false,
             completed: false,
           })),
         };
@@ -817,6 +857,7 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
     resumeRestStopwatch,
     restartRestStopwatch,
     saveCurrentSetAndAdvance,
+    applyPrescriptionToCurrentSet,
     prepareWorkoutSummary,
     updateCardioTimer,
     saveAndPause,
@@ -824,7 +865,7 @@ export function WorkoutProvider({ children }: { children: React.ReactNode }) {
     syncPendingSubmissions,
     pendingSubmissionCount,
     isSyncingPendingSubmissions,
-  }), [activeSessionForUser, completedHistory, historyOwnerId, studentId, hydrated, completedSets, totalSets, isComplete, beginWorkout, syncSessionVideos, updateCurrentSet, updateExerciseFeedback, selectExerciseVariation, beginRest, pauseRestStopwatch, resumeRestStopwatch, restartRestStopwatch, saveCurrentSetAndAdvance, prepareWorkoutSummary, updateCardioTimer, saveAndPause, finishWorkout, syncPendingSubmissions, pendingSubmissionCount, isSyncingPendingSubmissions]);
+  }), [activeSessionForUser, completedHistory, historyOwnerId, studentId, hydrated, completedSets, totalSets, isComplete, beginWorkout, syncSessionVideos, updateCurrentSet, updateExerciseFeedback, selectExerciseVariation, beginRest, pauseRestStopwatch, resumeRestStopwatch, restartRestStopwatch, saveCurrentSetAndAdvance, applyPrescriptionToCurrentSet, prepareWorkoutSummary, updateCardioTimer, saveAndPause, finishWorkout, syncPendingSubmissions, pendingSubmissionCount, isSyncingPendingSubmissions]);
 
   return <WorkoutContext.Provider value={value}>{children}</WorkoutContext.Provider>;
 }

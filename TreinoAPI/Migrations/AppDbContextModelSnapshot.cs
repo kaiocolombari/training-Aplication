@@ -706,6 +706,9 @@ namespace TreinoAPI.Migrations
                     b.Property<int>("Ordem")
                         .HasColumnType("integer");
 
+                    b.Property<int>("SeriesPrescritas")
+                        .HasColumnType("integer");
+
                     b.Property<string>("StatusDor")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
@@ -740,6 +743,9 @@ namespace TreinoAPI.Migrations
                     b.Property<double>("Carga")
                         .HasColumnType("double precision");
 
+                    b.Property<double?>("CargaPrescrita")
+                        .HasColumnType("double precision");
+
                     b.Property<bool>("ClusterAtivo")
                         .HasColumnType("boolean");
 
@@ -767,13 +773,23 @@ namespace TreinoAPI.Migrations
                     b.Property<int>("Numero")
                         .HasColumnType("integer");
 
+                    b.Property<bool>("PrescricaoConfirmada")
+                        .HasColumnType("boolean");
+
                     b.Property<double>("Repeticoes")
                         .HasColumnType("double precision");
+
+                    b.Property<string>("RepeticoesPrescritas")
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
 
                     b.Property<bool>("RestPause")
                         .HasColumnType("boolean");
 
                     b.Property<double?>("Rir")
+                        .HasColumnType("double precision");
+
+                    b.Property<double?>("RirPrescrito")
                         .HasColumnType("double precision");
 
                     b.Property<double?>("Rpe")
@@ -834,6 +850,13 @@ namespace TreinoAPI.Migrations
                     b.Property<string>("SessionId")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
+
+                    b.Property<string>("StatusRegistro")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("registrada");
 
                     b.Property<string>("TipoTreino")
                         .IsRequired()

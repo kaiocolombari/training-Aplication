@@ -49,12 +49,14 @@ export type WorkoutExecution = {
   tipoTreino?: "strength" | "cardio" | string;
   duracaoPlanejadaCardioSegundos?: number | null;
   duracaoRealCardioSegundos?: number | null;
+  statusRegistro?: "registrada" | "concluida_sem_registro";
   exercicios: Array<{
     id: string;
     treinoExercicioId?: string | null;
     nome: string;
     musculo?: string | null;
     ordem: number;
+    seriesPrescritas?: number;
     variacaoId?: string | null;
     statusDor?: string | null;
     feedback?: string | null;
@@ -66,11 +68,15 @@ export type WorkoutExecution = {
       numero: number;
       carga: number;
       repeticoes: number;
+      cargaPrescrita?: number | null;
+      repeticoesPrescritas?: string | null;
+      rirPrescrito?: number | null;
       rir?: number | null;
       descanso?: number | null;
       descansoPrescrito?: number | null;
       concluida: boolean;
       usouPrescricao: boolean;
+      prescricaoConfirmada?: boolean;
     }>;
   }>;
 };

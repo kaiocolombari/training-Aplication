@@ -8,6 +8,7 @@ public sealed class ExecucaoExercicio
     public string Nome { get; set; } = string.Empty;
     public string? Musculo { get; set; }
     public int Ordem { get; set; }
+    public int SeriesPrescritas { get; set; }
     public Guid? VariacaoId { get; set; }
     public string StatusDor { get; set; } = "none";
     public string? Feedback { get; set; }

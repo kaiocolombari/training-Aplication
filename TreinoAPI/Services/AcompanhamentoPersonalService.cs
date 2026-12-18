@@ -47,7 +47,9 @@ public sealed class AcompanhamentoPersonalService
         // Aggregate session counters in PostgreSQL instead of loading every session and
         // repeatedly scanning the same list for each athlete.
         var estatisticasSessoes = await _db.ExecucoesTreino.AsNoTracking()
-            .Where(e => alunoIds.Contains(e.Treino.AlunoId) && e.Fim.HasValue)
+            .Where(e => alunoIds.Contains(e.Treino.AlunoId) && e.Fim.HasValue && e.StatusRegistro == "registrada" &&
+                (e.DuracaoRealCardioSegundos > 0 || e.Exercicios.Any(ex => ex.Series.Any(s =>
+                    (!s.UsouPrescricao || s.PrescricaoConfirmada) && (s.Carga > 0 || s.Repeticoes > 0)))))
             .GroupBy(e => e.Treino.AlunoId)
             .Select(group => new
             {
@@ -79,7 +81,9 @@ public sealed class AcompanhamentoPersonalService
 
         // The review queue needs exercise-level pain flags, but not the individual sets.
         var sessoesSemRevisao = await _db.ExecucoesTreino.AsNoTracking()
-            .Where(e => alunoIds.Contains(e.Treino.AlunoId) && e.Fim.HasValue && !e.RevisadaEm.HasValue)
+            .Where(e => alunoIds.Contains(e.Treino.AlunoId) && e.Fim.HasValue && e.StatusRegistro == "registrada" && !e.RevisadaEm.HasValue &&
+                (e.DuracaoRealCardioSegundos > 0 || e.Exercicios.Any(ex => ex.Series.Any(s =>
+                    (!s.UsouPrescricao || s.PrescricaoConfirmada) && (s.Carga > 0 || s.Repeticoes > 0)))))
             .Include(e => e.Treino).ThenInclude(t => t.Aluno)
             .Include(e => e.Exercicios)
             .AsSplitQuery()
@@ -232,8 +236,12 @@ public sealed class AcompanhamentoPersonalService
 
     private static ExecucaoRecebidaDTO MapearExecucao(ExecucaoTreino execucao)
     {
-        var series = execucao.Exercicios.SelectMany(e => e.Series).ToList();
+        var series = execucao.Exercicios.SelectMany(e => e.Series)
+            .Where(s => !s.UsouPrescricao || s.PrescricaoConfirmada)
+            .Where(s => s.Carga > 0 || s.Repeticoes > 0)
+            .ToList();
         var concluidas = series.Count(s => s.Concluida);
+        var seriesPrescritas = execucao.Exercicios.Sum(e => e.SeriesPrescritas > 0 ? e.SeriesPrescritas : e.Series.Count);
         var alertas = execucao.Exercicios
             .Where(e => e.StatusDor == "pain" || e.StatusDor == "discomfort")
             .Select(e => e.StatusDor == "pain" ? $"Dor relatada em {e.Nome}" : $"Desconforto relatado em {e.Nome}")
@@ -256,14 +264,16 @@ public sealed class AcompanhamentoPersonalService
             DuracaoPlanejadaCardioSegundos = execucao.DuracaoPlanejadaCardioSegundos,
             DuracaoRealCardioSegundos = execucao.DuracaoRealCardioSegundos,
             TipoTreino = execucao.TipoTreino,
+            StatusRegistro = execucao.StatusRegistro,
+            PossuiDadosReais = execucao.StatusRegistro == "registrada" && (execucao.DuracaoRealCardioSegundos is > 0 || series.Count > 0),
             SeriesConcluidas = concluidas,
-            SeriesTotais = series.Count,
+            SeriesTotais = seriesPrescritas,
             AdesaoPercentual = execucao.TipoTreino == "cardio"
                 ? execucao.DuracaoPlanejadaCardioSegundos is > 0 && execucao.DuracaoRealCardioSegundos.HasValue
                     ? Math.Round(execucao.DuracaoRealCardioSegundos.Value * 100d / execucao.DuracaoPlanejadaCardioSegundos.Value, 1)
                     : null
-                : series.Count > 0 ? Math.Round(concluidas * 100d / series.Count, 1) : null,
-            Tonelagem = concluidas > 0 ? Math.Round(execucao.Exercicios.Sum(e => e.Tonelagem), 2) : null,
+                : seriesPrescritas > 0 && series.Count > 0 ? Math.Round(concluidas * 100d / seriesPrescritas, 1) : null,
+            Tonelagem = concluidas > 0 ? Math.Round(series.Where(s => s.Concluida && s.Carga > 0 && s.Repeticoes > 0).Sum(s => s.Carga * s.Repeticoes), 2) : null,
             RelatosDor = alertas.Count,
             Alertas = alertas,
             Feedbacks = feedbacks,

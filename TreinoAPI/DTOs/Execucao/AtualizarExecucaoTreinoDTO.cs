@@ -19,13 +19,16 @@ public sealed class AtualizarExecucaoTreinoDTO
     [StringLength(20)]
     public string? TipoTreino { get; set; }
 
+    [StringLength(32)]
+    public string? StatusRegistro { get; set; } = "registrada";
+
     [Range(0, 86400)]
     public int? DuracaoPlanejadaCardioSegundos { get; set; }
 
     [Range(0, 86400)]
     public int? DuracaoRealCardioSegundos { get; set; }
 
-    [Required, MinLength(1)]
+    [Required]
     public List<ExecucaoExercicioInputDTO> Exercicios { get; set; } = [];
 }
 
@@ -42,6 +45,9 @@ public sealed class ExecucaoExercicioInputDTO
 
     [Range(0, 100)]
     public int Ordem { get; set; }
+
+    [Range(0, 100)]
+    public int SeriesPrescritas { get; set; }
 
     public Guid? VariacaoId { get; set; }
 
@@ -66,6 +72,15 @@ public sealed class ExecucaoSerieInputDTO
     [Range(0, 1000)]
     public double Repeticoes { get; set; }
 
+    [Range(0, 2000)]
+    public double? CargaPrescrita { get; set; }
+
+    [StringLength(32)]
+    public string? RepeticoesPrescritas { get; set; }
+
+    [Range(0, 5)]
+    public double? RirPrescrito { get; set; }
+
     [Range(0, 5)]
     public double? Rir { get; set; }
 
@@ -77,6 +92,7 @@ public sealed class ExecucaoSerieInputDTO
 
     public bool Concluida { get; set; }
     public bool UsouPrescricao { get; set; }
+    public bool PrescricaoConfirmada { get; set; }
 
     [Range(0, 10)]
     public double? Velocidade { get; set; }

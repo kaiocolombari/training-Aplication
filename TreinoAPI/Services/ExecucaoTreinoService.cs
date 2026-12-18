@@ -31,6 +31,18 @@ public sealed class ExecucaoTreinoService
             throw DomainException.BadRequest("O início da sessão não pode ser posterior ao término.");
         if (!string.IsNullOrWhiteSpace(dto.TipoTreino) && dto.TipoTreino is not ("strength" or "cardio"))
             throw DomainException.BadRequest("O tipo de treino informado é inválido.");
+        var statusRegistro = string.IsNullOrWhiteSpace(dto.StatusRegistro)
+            ? "registrada"
+            : dto.StatusRegistro.Trim().ToLowerInvariant();
+        if (statusRegistro is not ("registrada" or "concluida_sem_registro"))
+            throw DomainException.BadRequest("O status de registro da execução é inválido.");
+        var possuiSerieReal = dto.Exercicios.SelectMany(e => e.Series)
+            .Any(s => s.Repeticoes > 0 || s.Carga > 0);
+        var possuiCardioReal = dto.DuracaoRealCardioSegundos is > 0;
+        if (statusRegistro == "registrada" && !possuiSerieReal && !possuiCardioReal)
+            throw DomainException.BadRequest("Informe ao menos uma série realizada ou a duração real do cardio.");
+        if (statusRegistro == "concluida_sem_registro" && (possuiSerieReal || possuiCardioReal))
+            throw DomainException.BadRequest("Uma sessão com dados realizados deve ser enviada como registrada.");
         var sessionId = string.IsNullOrWhiteSpace(dto.SessionId) ? null : dto.SessionId.Trim();
         var sessionQuery = _db.ExecucoesTreino
             .Include(e => e.Exercicios)
@@ -71,8 +83,9 @@ public sealed class ExecucaoTreinoService
         session.TipoTreino = string.IsNullOrWhiteSpace(dto.TipoTreino)
             ? session.TipoTreino
             : dto.TipoTreino.Trim().ToLowerInvariant();
-        session.DuracaoPlanejadaCardioSegundos = dto.DuracaoPlanejadaCardioSegundos ?? session.DuracaoPlanejadaCardioSegundos;
-        session.DuracaoRealCardioSegundos = dto.DuracaoRealCardioSegundos ?? session.DuracaoRealCardioSegundos;
+        session.StatusRegistro = statusRegistro;
+        session.DuracaoPlanejadaCardioSegundos = dto.DuracaoPlanejadaCardioSegundos;
+        session.DuracaoRealCardioSegundos = dto.DuracaoRealCardioSegundos;
 
         var exercisesById = treino.TreinoExercicios.ToDictionary(e => e.Id);
         var duplicateIds = dto.Exercicios
@@ -80,6 +93,12 @@ public sealed class ExecucaoTreinoService
             .Any(g => g.Count() > 1);
         if (duplicateIds)
             throw DomainException.BadRequest("Um exercício não pode aparecer duas vezes na mesma execução.");
+
+        var submittedExerciseIds = dto.Exercicios.Select(e => e.TreinoExercicioId).ToHashSet();
+        var removedExercises = session.Exercicios
+            .Where(e => !e.TreinoExercicioId.HasValue || !submittedExerciseIds.Contains(e.TreinoExercicioId.Value))
+            .ToList();
+        _db.ExecucoesExercicio.RemoveRange(removedExercises);
 
         foreach (var input in dto.Exercicios)
         {
@@ -111,6 +130,7 @@ public sealed class ExecucaoTreinoService
             exercise.Nome = string.IsNullOrWhiteSpace(input.Nome) ? prescribedExercise.Exercicio : input.Nome.Trim();
             exercise.Musculo = string.IsNullOrWhiteSpace(input.Musculo) ? null : input.Musculo.Trim();
             exercise.Ordem = input.Ordem;
+            exercise.SeriesPrescritas = input.SeriesPrescritas;
             exercise.VariacaoId = input.VariacaoId;
             exercise.StatusDor = string.IsNullOrWhiteSpace(input.StatusDor) ? "none" : input.StatusDor.Trim().ToLowerInvariant();
             exercise.Feedback = string.IsNullOrWhiteSpace(input.Feedback) ? null : input.Feedback.Trim();
@@ -187,11 +207,15 @@ public sealed class ExecucaoTreinoService
         Numero = dto.Numero,
         Carga = dto.Carga,
         Repeticoes = dto.Repeticoes,
+        CargaPrescrita = dto.CargaPrescrita,
+        RepeticoesPrescritas = string.IsNullOrWhiteSpace(dto.RepeticoesPrescritas) ? null : dto.RepeticoesPrescritas.Trim(),
+        RirPrescrito = dto.RirPrescrito,
         Rir = dto.Rir,
         Descanso = dto.Descanso,
         DescansoPrescrito = dto.DescansoPrescrito,
         Concluida = dto.Concluida,
         UsouPrescricao = dto.UsouPrescricao,
+        PrescricaoConfirmada = dto.UsouPrescricao && dto.PrescricaoConfirmada,
         Velocidade = dto.Velocidade,
         Rpe = dto.Rpe,
         ClusterAtivo = dto.ClusterAtivo,
@@ -204,12 +228,12 @@ public sealed class ExecucaoTreinoService
     private static void CalcularResultado(ExecucaoExercicio exercise)
     {
         var valid = exercise.Series
-            .Where(s => s.Concluida && s.Repeticoes > 0 && s.Rir.HasValue)
+            .Where(s => s.Concluida && (!s.UsouPrescricao || s.PrescricaoConfirmada) && s.Repeticoes > 0 && s.Rir.HasValue)
             .ToList();
 
         exercise.HardSets = valid.Count(s => s.Rir.HasValue && s.Rir.Value <= 3);
         exercise.Tonelagem = exercise.Series
-            .Where(s => s.Concluida && s.Carga > 0 && s.Repeticoes > 0)
+            .Where(s => s.Concluida && (!s.UsouPrescricao || s.PrescricaoConfirmada) && s.Carga > 0 && s.Repeticoes > 0)
             .Sum(s => s.Carga * s.Repeticoes);
 
         var stimuli = valid.Select(s =>
@@ -239,6 +263,7 @@ public sealed class ExecucaoTreinoService
         DuracaoSegundos = session.DuracaoSegundos,
         DuracaoEsperadaMinutos = session.DuracaoEsperadaMinutos,
         TipoTreino = session.TipoTreino,
+        StatusRegistro = session.StatusRegistro,
         DuracaoPlanejadaCardioSegundos = session.DuracaoPlanejadaCardioSegundos,
         DuracaoRealCardioSegundos = session.DuracaoRealCardioSegundos,
         Exercicios = session.Exercicios
@@ -251,12 +276,15 @@ public sealed class ExecucaoTreinoService
                 Nome = e.Nome,
                 Musculo = e.Musculo,
                 Ordem = e.Ordem,
+                SeriesPrescritas = e.SeriesPrescritas,
                 VariacaoId = e.VariacaoId,
                 StatusDor = e.StatusDor,
                 Feedback = e.Feedback,
-                HardSets = e.HardSets,
+                HardSets = e.Series.Count(s => s.Concluida && (!s.UsouPrescricao || s.PrescricaoConfirmada) && s.Repeticoes > 0 && s.Rir.HasValue && s.Rir.Value <= 3),
                 Intensidade = e.Intensidade,
-                Tonelagem = e.Tonelagem,
+                Tonelagem = e.Series
+                    .Where(s => s.Concluida && (!s.UsouPrescricao || s.PrescricaoConfirmada) && s.Carga > 0 && s.Repeticoes > 0)
+                    .Sum(s => s.Carga * s.Repeticoes),
                 Estimulo = e.Estimulo,
                 Series = e.Series.OrderBy(s => s.Numero).Select(s => new ExecucaoSerieDTO
                 {
@@ -264,11 +292,15 @@ public sealed class ExecucaoTreinoService
                     Numero = s.Numero,
                     Carga = s.Carga,
                     Repeticoes = s.Repeticoes,
+                    CargaPrescrita = s.CargaPrescrita,
+                    RepeticoesPrescritas = s.RepeticoesPrescritas,
+                    RirPrescrito = s.RirPrescrito,
                     Rir = s.Rir,
                     Descanso = s.Descanso,
                     DescansoPrescrito = s.DescansoPrescrito,
                     Concluida = s.Concluida,
                     UsouPrescricao = s.UsouPrescricao,
+                    PrescricaoConfirmada = s.PrescricaoConfirmada,
                     Velocidade = s.Velocidade,
                     Rpe = s.Rpe,
                     ClusterAtivo = s.ClusterAtivo,

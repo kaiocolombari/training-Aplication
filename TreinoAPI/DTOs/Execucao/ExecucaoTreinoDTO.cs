@@ -11,6 +11,7 @@ public sealed class ExecucaoTreinoDTO
     public int? DuracaoSegundos { get; set; }
     public int? DuracaoEsperadaMinutos { get; set; }
     public string TipoTreino { get; set; } = "strength";
+    public string StatusRegistro { get; set; } = "registrada";
     public int? DuracaoPlanejadaCardioSegundos { get; set; }
     public int? DuracaoRealCardioSegundos { get; set; }
     public bool Concluida => Fim.HasValue;
@@ -24,6 +25,7 @@ public sealed class ExecucaoExercicioDTO
     public string Nome { get; set; } = string.Empty;
     public string? Musculo { get; set; }
     public int Ordem { get; set; }
+    public int SeriesPrescritas { get; set; }
     public Guid? VariacaoId { get; set; }
     public string StatusDor { get; set; } = "none";
     public string? Feedback { get; set; }
@@ -40,11 +42,15 @@ public sealed class ExecucaoSerieDTO
     public int Numero { get; set; }
     public double Carga { get; set; }
     public double Repeticoes { get; set; }
+    public double? CargaPrescrita { get; set; }
+    public string? RepeticoesPrescritas { get; set; }
+    public double? RirPrescrito { get; set; }
     public double? Rir { get; set; }
     public int? Descanso { get; set; }
     public int? DescansoPrescrito { get; set; }
     public bool Concluida { get; set; }
     public bool UsouPrescricao { get; set; }
+    public bool PrescricaoConfirmada { get; set; }
     public double? Velocidade { get; set; }
     public double? Rpe { get; set; }
     public bool ClusterAtivo { get; set; }

@@ -42,6 +42,8 @@ public sealed class ExecucaoRecebidaDTO
     public int? DuracaoPlanejadaCardioSegundos { get; set; }
     public int? DuracaoRealCardioSegundos { get; set; }
     public string TipoTreino { get; set; } = "strength";
+    public string StatusRegistro { get; set; } = "registrada";
+    public bool PossuiDadosReais { get; set; }
     public int SeriesConcluidas { get; set; }
     public int SeriesTotais { get; set; }
     public double? AdesaoPercentual { get; set; }
@@ -50,7 +52,7 @@ public sealed class ExecucaoRecebidaDTO
     public List<string> Alertas { get; set; } = [];
     public List<string> Feedbacks { get; set; } = [];
     public DateTime? RevisadaEm { get; set; }
-    public bool AguardandoRevisao => !RevisadaEm.HasValue;
+    public bool AguardandoRevisao => StatusRegistro == "registrada" && PossuiDadosReais && !RevisadaEm.HasValue;
 }
 
 public sealed class PendenciaAcompanhamentoDTO

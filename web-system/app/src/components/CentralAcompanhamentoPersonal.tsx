@@ -166,7 +166,7 @@ export default function CentralAcompanhamentoPersonal({
                     <div className="flex items-end justify-between gap-3">
                         <div>
                             <p className="text-[10px] font-bold uppercase tracking-[.16em] text-[var(--accent-text)]">Inbox de execução</p>
-                            <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">Treinos enviados pelos alunos</h2>
+                            <h2 className="mt-1 text-lg font-semibold text-[var(--text-primary)]">Sessões encerradas pelos alunos</h2>
                         </div>
                         <span className="text-[10px] text-[var(--text-muted)]">{data.execucoesRecentes.length} registros recentes</span>
                     </div>
@@ -178,14 +178,14 @@ export default function CentralAcompanhamentoPersonal({
                                     <h3 className="mt-1 truncate text-[14px] font-semibold text-[var(--text-primary)]">{execucao.nomeTreino}</h3>
                                     <p className="mt-1 text-[11px] text-[var(--text-muted)]">{execucao.nomeAluno} · {duracao(execucao.duracaoSegundos)}</p>
                                 </div>
-                                <span className={`rounded-full border px-2.5 py-1 text-[9px] font-semibold ${execucao.aguardandoRevisao ? "border-amber-500/25 bg-amber-500/10 text-amber-700" : "border-[var(--success)]/20 bg-[var(--success-soft)] text-[var(--success)]"}`}>
-                                    {execucao.aguardandoRevisao ? "Aguardando revisão" : "Revisado"}
+                                <span className={`rounded-full border px-2.5 py-1 text-[9px] font-semibold ${execucao.statusRegistro === "concluida_sem_registro" ? "border-amber-500/25 bg-amber-500/10 text-amber-700" : execucao.aguardandoRevisao ? "border-amber-500/25 bg-amber-500/10 text-amber-700" : "border-[var(--success)]/20 bg-[var(--success-soft)] text-[var(--success)]"}`}>
+                                    {execucao.statusRegistro === "concluida_sem_registro" ? "Execução não informada" : !execucao.possuiDadosReais ? "Sem dados reais confirmados" : execucao.aguardandoRevisao ? "Aguardando revisão" : "Revisado"}
                                 </span>
                             </div>
                             <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
                                 {[
                                     ["Adesão", execucao.adesaoPercentual == null ? "—" : `${execucao.adesaoPercentual.toLocaleString("pt-BR", { maximumFractionDigits: 1 })}%`],
-                                    ["Séries", execucao.seriesTotais > 0 ? `${execucao.seriesConcluidas}/${execucao.seriesTotais}` : "Sem registro"],
+                                    ["Séries", !execucao.possuiDadosReais ? "Não informadas" : execucao.seriesTotais > 0 ? `${execucao.seriesConcluidas}/${execucao.seriesTotais}` : "Sem registro"],
                                     ["Tonelagem", execucao.tonelagem == null ? "Não calculada" : `${Math.round(execucao.tonelagem).toLocaleString("pt-BR")} kg·rep`],
                                     ["Relatos", String(execucao.relatosDor)],
                                 ].map(([label, value]) => (
@@ -220,7 +220,7 @@ export default function CentralAcompanhamentoPersonal({
                                 </div>
                             </div>
                         </article>
-                    )) : <Empty title="Nenhum treino recebido recentemente" detail="Quando os alunos concluírem e sincronizarem sessões pelo aplicativo, elas aparecerão aqui." />}
+                    )) : <Empty title="Nenhuma sessão recente" detail="Quando os alunos encerrarem sessões pelo aplicativo, elas aparecerão aqui, mesmo que não tenham informado os valores realizados." />}
                 </section>
 
                 <aside className="space-y-5">

@@ -43,10 +43,10 @@ export default function LoginScreen() {
         const message = status === 0 && cause instanceof ApiError && /modo offline/i.test(cause.message)
           ? "Você está no modo offline. Os termos ainda não foram baixados neste aparelho; conecte-se à API para carregá-los e entrar."
           : status === 0
-          ? "Não foi possível conectar à API. Confira se ela está iniciada e se o celular está conectado à mesma rede ou VPN do computador."
-          : status === 404
-            ? "A API não encontrou a rota dos termos. Reinicie a API e tente novamente."
-            : `A API retornou HTTP ${status} ao carregar os termos. Confira os logs da API e tente novamente.`;
+            ? "Não foi possível conectar à API. Confira se ela está iniciada e se o celular está conectado à mesma rede ou VPN do computador."
+            : status === 404
+              ? "A API não encontrou a rota dos termos. Reinicie a API e tente novamente."
+              : `A API retornou HTTP ${status} ao carregar os termos. Confira os logs da API e tente novamente.`;
         console.warn("[TERMS] failed to load public documents", {
           status,
           message: cause instanceof Error ? cause.message : "Unknown error",
@@ -197,7 +197,7 @@ export default function LoginScreen() {
             </Pressable>
           ) : null}
 
-          {whatsappUrl ? <Pressable onPress={() => void Linking.openURL(whatsappUrl).catch(() => setError("Não foi possível abrir o WhatsApp neste aparelho."))} className="mt-7 flex-row items-center justify-center gap-2 py-2"><MessageCircle color="#687263" size={15}/><Text className="text-[11px] font-bold text-[#687263]">Ainda não tem convite? <Text className="font-extrabold text-ink">Falar com a equipe</Text></Text></Pressable> : <Text className="mt-7 text-center text-[10px] leading-5 text-[#858A82]">O acesso é criado por convite. Solicite seu link diretamente a um profissional da equipe.</Text>}
+          {whatsappUrl ? <Pressable onPress={() => void Linking.openURL(whatsappUrl).catch(() => setError("Não foi possível abrir o WhatsApp neste aparelho."))} className="mt-7 flex-row items-center justify-center gap-2 py-2"><MessageCircle color="#687263" size={15} /><Text className="text-[11px] font-bold text-[#687263]">Ainda não tem convite? <Text className="font-extrabold text-ink">Falar com a equipe</Text></Text></Pressable> : <Text className="mt-7 text-center text-[10px] leading-5 text-[#858A82]">O acesso é criado por convite. Solicite seu link diretamente a um profissional da equipe.</Text>}
         </ScrollView>
       </KeyboardAvoidingView>
       <Modal visible={termsVisible} animationType="slide" onRequestClose={() => setTermsVisible(false)}>

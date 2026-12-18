@@ -14,10 +14,15 @@ const NativeWebView = WebView as unknown as ComponentType<Record<string, unknown
 type Anatomy3DViewerProps = {
   selectedMuscleId: string | null;
   onMuscleSelected: (muscleId: string | null) => void;
+  selectedMeshName?: string | null;
+  onMeshSelected?: (name: string | null) => void;
   coveredMuscleIds?: string[];
   volumeByMuscle?: Record<string, number>;
   mode?: "selection" | "exercise-volume" | "set-volume" | "coverage";
   anatomyType?: AnatomyType;
+  selectedTendonName?: string | null;
+  onTendonSelected?: (name: string | null) => void;
+  volumeByTendon?: Record<string, number>;
   showSynergists?: boolean;
   onToggleSynergists?: () => void;
 };
@@ -25,10 +30,15 @@ type Anatomy3DViewerProps = {
 export function Anatomy3DViewer({
   selectedMuscleId,
   onMuscleSelected,
+  selectedMeshName = null,
+  onMeshSelected,
   coveredMuscleIds = [],
   volumeByMuscle = {},
   mode = "selection",
   anatomyType = "muscles",
+  selectedTendonName = null,
+  onTendonSelected,
+  volumeByTendon = {},
   showSynergists = false,
   onToggleSynergists,
 }: Anatomy3DViewerProps) {
@@ -73,32 +83,33 @@ export function Anatomy3DViewer({
       const renderer=new THREE.WebGLRenderer({antialias:true,alpha:false});renderer.setPixelRatio(Math.min(devicePixelRatio,1.6));renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.setClearColor('#26352F');renderer.setSize(innerWidth,innerHeight);document.getElementById('root').prepend(renderer.domElement);
       scene.add(new THREE.AmbientLight(0xffffff,1.25));const key=new THREE.DirectionalLight(0xffffff,2.1);key.position.set(3,5,4);scene.add(key);const fill=new THREE.DirectionalLight(0xffffff,1.15);fill.position.set(-4,2,-3);scene.add(fill);
       const controls=new OrbitControls(camera,renderer.domElement);controls.enableDamping=true;controls.dampingFactor=.08;controls.enablePan=false;controls.minDistance=1.5;controls.maxDistance=5.5;controls.minPolarAngle=.12;controls.maxPolarAngle=Math.PI-.12;controls.rotateSpeed=.7;controls.zoomSpeed=.55;controls.target.set(0,0,0);
-      const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder),raycaster=new THREE.Raycaster(),pointer=new THREE.Vector2();let model=null,selectedId=null,hoveredMesh=null,covered=new Set(),viewMode='selection',volume={},anatomyType='muscles',depth='superficial',side='both';
+      const loader=new GLTFLoader().setMeshoptDecoder(MeshoptDecoder),raycaster=new THREE.Raycaster(),pointer=new THREE.Vector2();let model=null,selectedId=null,selectedMesh=null,hoveredMesh=null,selectedStructureName=null,covered=new Set(),viewMode='selection',volume={},tendonVolume={},anatomyType='muscles',depth='superficial',side='both';
       function structureName(obj){return String(obj.userData?.name||obj.name||'Estrutura anatômica')}
       function isTendon(obj){return structureName(obj).toLowerCase().includes('tendon')}
       function isFascia(obj){const name=structureName(obj).toLowerCase();return name.includes('thoracolumbar fascia')||name.includes('iliotibial tract')||name.includes('linea alba')||(name.includes('fascia')&&!name.includes('tensor fasciae latae'))}
       function isMuscle(obj){return ['deep muscles','superficial muscles'].includes(String(obj.userData?.layer||''))&&!isTendon(obj)&&!isFascia(obj)&&!structureName(obj).toLowerCase().includes('retinaculum')}
       function groupFor(obj){const values=[structureName(obj),String(obj.userData?.group||'')].filter(Boolean);for(const value of values){const normalized=value.normalize('NFD').replace(/[\\u0300-\\u036f]/g,'').toLowerCase().replace(/\\b(left|right|muscle|of|set)\\b/g,' ').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');if(cfg.meshGroups[normalized])return cfg.meshGroups[normalized];const match=Object.entries(cfg.meshGroups).filter(([key])=>normalized===key||normalized.includes('-'+key)||normalized.startsWith(key+'-')).sort(([a],[b])=>b.length-a.length)[0];if(match)return match[1]}return null}
-      function makeTendonMaterial(source,hasColors){const material=source.clone();material.color.set('#F1D6A7');material.vertexColors=hasColors;material.onBeforeCompile=shader=>{shader.fragmentShader=shader.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\\n#ifdef USE_COLOR\\nfloat tendonSignal=vColor.g/max(vColor.r,0.001);if(tendonSignal<0.55||vColor.g<0.04)discard;\\n#else\\ndiscard;\\n#endif')};material.customProgramCacheKey=()=> 'ecorche-tendinous-vertex-mask-v1';return material}
-      function paint(){if(!model)return;const max=Math.max(0,...Object.values(volume));model.traverse(obj=>{if(!obj.isMesh)return;const layer=String(obj.userData?.layer||''),tendon=isTendon(obj),fascia=isFascia(obj),muscle=isMuscle(obj),structureSide=String(obj.userData?.side||'midline');const sideVisible=side==='both'||structureSide==='midline'||structureSide===side;const depthVisible=depth==='all'||layer===depth+' muscles';obj.visible=sideVisible&&(anatomyType==='tendons'?(tendon||fascia||(muscle&&depthVisible)):(muscle&&depthVisible));const muscleMaterial=obj.userData.__ecorcheMuscleMaterial,tendonMaterial=obj.userData.__ecorcheTendonMaterial;obj.material=anatomyType==='tendons'&&!tendon&&!fascia?tendonMaterial:muscleMaterial;if(anatomyType==='tendons'){obj.material.emissive?.set(tendon?'#9A6A25':'#000000');if(obj.material.emissive)obj.material.emissiveIntensity=tendon?0.12:0;obj.material.transparent=false;obj.material.opacity=1;obj.material.depthWrite=true;return}const group=groupFor(obj),value=group?(volume[group]||0):0;let emissive='#000000',intensity=0;if(obj.name===hoveredMesh){emissive='#93C5FD';intensity=.24}else if(viewMode==='selection'&&group===selectedId){emissive='#2563EB';intensity=.2}else if(viewMode==='coverage'&&group&&covered.has(group)){emissive='#BBF7D0';intensity=.22}else if(viewMode==='selection'&&group&&covered.has(group)){emissive='#BBF7D0';intensity=.08}else if((viewMode==='exercise-volume'||viewMode==='set-volume')&&value>0&&max>0){emissive=new THREE.Color('#FECACA').lerp(new THREE.Color('#991B1B'),.18+value/max*.82);intensity=.34}const fade=depth==='all'&&layer==='superficial muscles';obj.material.emissive?.set(emissive);if(obj.material.emissive)obj.material.emissiveIntensity=intensity;obj.material.transparent=fade;obj.material.opacity=fade?0.24:1;obj.material.depthWrite=!fade})}
-      function setSelectedMuscle(id){selectedId=id||null;paint()};window.setSelectedMuscle=setSelectedMuscle;
+      function makeTendonMaterial(source){const material=source.clone();material.color.set('#F1D6A7');material.vertexColors=false;material.map=null;return material}
+      function paint(){if(!model)return;const max=viewMode==='set-volume'?40:12,maxTendon=360;model.traverse(obj=>{if(!obj.isMesh)return;const layer=String(obj.userData?.layer||''),tendon=isTendon(obj),fascia=isFascia(obj),muscle=isMuscle(obj),structureSide=String(obj.userData?.side||'midline');const sideVisible=side==='both'||structureSide==='midline'||structureSide===side;const depthVisible=depth==='all'||layer===depth+' muscles';obj.visible=sideVisible&&(anatomyType==='tendons'?(tendon||fascia||(muscle&&depthVisible)):(muscle&&depthVisible));const group=groupFor(obj),value=group?(volume[group]||0):0;const muscleMaterial=obj.userData.__ecorcheMuscleMaterial,tendonMaterial=obj.userData.__ecorcheTendonMaterial;obj.material=anatomyType==='tendons'&&(tendon||fascia)?tendonMaterial:muscleMaterial;if(anatomyType==='tendons'){const name=structureName(obj),tendonValue=tendonVolume[name]||0,ratio=Math.min(1,tendonValue/maxTendon),selected=name===selectedStructureName;const surface=new THREE.Color('#D9DEE6').lerp(new THREE.Color('#EFA9A1'),Math.min(1,ratio*1.4));if(ratio>.55)surface.lerp(new THREE.Color('#B51224'),(ratio-.55)/.45);obj.material.color.set(selected?'#2563EB':tendon||fascia?surface:'#C9CFD5');obj.material.emissive?.set(selected?'#1746A5':tendon||fascia?'#650A16':'#000000');if(obj.material.emissive)obj.material.emissiveIntensity=selected ? .16 : (tendon||fascia ? .04+ratio*.12 : 0);obj.material.transparent=false;obj.material.opacity=1;obj.material.depthWrite=true;return}let surface=new THREE.Color('#D9DEE6'),emissive=new THREE.Color('#000000'),intensity=0;if(obj.name===hoveredMesh){surface.set('#A9D2FF');emissive.set('#2563EB');intensity=.12}else if(selectedMesh?structureName(obj)===selectedMesh:group===selectedId){surface.set('#2563EB');emissive.set('#1746A5');intensity=.16}else if(viewMode==='coverage'&&group&&covered.has(group)){surface.set('#BBF7D0');emissive.set('#39845A');intensity=.08}else if(viewMode==='selection'&&group&&covered.has(group)){surface.set('#E2F3E8')}else if((viewMode==='exercise-volume'||viewMode==='set-volume')&&value>0){const ratio=Math.min(1,value/max);surface.lerp(new THREE.Color('#EFA9A1'),Math.min(1,ratio*1.4));if(ratio>.55)surface.lerp(new THREE.Color('#B51224'),(ratio-.55)/.45);emissive.set('#650A16');intensity=.08+ratio*.12}const fade=depth==='all'&&layer==='superficial muscles';obj.material.color.copy(surface);obj.material.emissive?.set(emissive);if(obj.material.emissive)obj.material.emissiveIntensity=intensity;obj.material.transparent=fade;obj.material.opacity=fade?0.24:1;obj.material.depthWrite=!fade})}
+      function setSelectedMuscle(id,meshName){selectedId=id||null;selectedMesh=meshName||null;paint()};window.setSelectedMuscle=setSelectedMuscle;
       function setCoveredMuscles(ids){covered=new Set(Array.isArray(ids)?ids:[]);paint()};window.setCoveredMuscles=setCoveredMuscles;
       function setMuscleViewMode(nextMode,nextVolume){viewMode=nextMode||'selection';volume=nextVolume||{};paint()};window.setMuscleViewMode=setMuscleViewMode;
       function setAnatomyFilters(nextDepth,nextSide,nextType){depth=nextDepth||'superficial';side=nextSide||'both';anatomyType=nextType||'muscles';paint()};window.setAnatomyFilters=setAnatomyFilters;
+      function setTendonExposure(nextVolume,nextSelectedName){tendonVolume=nextVolume||{};selectedStructureName=nextSelectedName||null;paint()};window.setTendonExposure=setTendonExposure;
       function cast(e){const rect=renderer.domElement.getBoundingClientRect();pointer.set((e.clientX-rect.left)/rect.width*2-1,-((e.clientY-rect.top)/rect.height)*2+1);raycaster.setFromCamera(pointer,camera);return model?raycaster.intersectObject(model,true).filter(hit=>hit.object.visible):[]}
       let down=null;renderer.domElement.addEventListener('pointerdown',e=>{down={x:e.clientX,y:e.clientY}});
       renderer.domElement.addEventListener('pointermove',e=>{if(down&&Math.hypot(e.clientX-down.x,e.clientY-down.y)>6)return;const hit=cast(e)[0]?.object;hoveredMesh=hit&&(isMuscle(hit)||isTendon(hit)||isFascia(hit))?hit.name:null;renderer.domElement.style.cursor=hoveredMesh?'pointer':'grab';paint()});
       renderer.domElement.addEventListener('pointerleave',()=>{hoveredMesh=null;renderer.domElement.style.cursor='grab';paint()});
-      renderer.domElement.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-down.x,e.clientY-down.y)>8){down=null;return}const hit=cast(e)[0]?.object;down=null;if(!hit?.isMesh)return;const id=groupFor(hit),name=structureName(hit);if(id)setSelectedMuscle(selectedId===id?null:id);window.ReactNativeWebView?.postMessage(JSON.stringify({type:'select',muscleId:id?selectedId:null,structureName:name}))});
-      loader.load(cfg.model,gltf=>{model=gltf.scene;model.traverse(obj=>{if(!obj.isMesh)return;const original=Array.isArray(obj.material)?obj.material[0]:obj.material,hasColors=Boolean(obj.geometry.getAttribute('color'));const muscleMaterial=original.clone();muscleMaterial.color.set('#ffffff');muscleMaterial.vertexColors=hasColors;muscleMaterial.emissive?.set('#000000');const tendonMaterial=makeTendonMaterial(original,hasColors);obj.userData.__ecorcheMuscleMaterial=muscleMaterial;obj.userData.__ecorcheTendonMaterial=tendonMaterial;obj.castShadow=true;obj.receiveShadow=true});paint();const bounds=new THREE.Box3().setFromObject(model),center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3());model.position.sub(center);model.scale.setScalar(2.05/Math.max(size.x,size.y,size.z));scene.add(model);camera.position.set(0,.25,3.5);controls.target.set(0,0,0);controls.update();paint();window.ReactNativeWebView?.postMessage(JSON.stringify({type:'ready'}))},undefined,error=>window.ReactNativeWebView?.postMessage(JSON.stringify({type:'error',message:String(error)})));
+      renderer.domElement.addEventListener('pointerup',e=>{if(!down||Math.hypot(e.clientX-down.x,e.clientY-down.y)>8){down=null;return}const hit=cast(e)[0]?.object;down=null;if(!hit?.isMesh)return;const id=groupFor(hit),name=structureName(hit),isTendonStructure=isTendon(hit)||isFascia(hit),sameMesh=selectedMesh===name,nextSelectedId=id?(sameMesh?null:id):null;if(isTendonStructure){selectedMesh=null;selectedStructureName=selectedStructureName===name?null:name;paint()}else if(id){selectedMesh=sameMesh?null:name;setSelectedMuscle(nextSelectedId)}window.ReactNativeWebView?.postMessage(JSON.stringify({type:'select',muscleId:isTendonStructure?null:nextSelectedId,meshName:isTendonStructure?null:selectedMesh,structureName:name,structureType:isTendonStructure?'tendon':'muscle',selectedTendonName:selectedStructureName}))});
+      loader.load(cfg.model,gltf=>{model=gltf.scene;model.traverse(obj=>{if(!obj.isMesh)return;const original=Array.isArray(obj.material)?obj.material[0]:obj.material;const muscleMaterial=original.clone();muscleMaterial.color.set('#D9DEE6');muscleMaterial.vertexColors=false;muscleMaterial.map=null;muscleMaterial.emissive?.set('#000000');const tendonMaterial=makeTendonMaterial(original);obj.userData.__ecorcheMuscleMaterial=muscleMaterial;obj.userData.__ecorcheTendonMaterial=tendonMaterial;obj.castShadow=true;obj.receiveShadow=true});paint();const bounds=new THREE.Box3().setFromObject(model),center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3());model.position.sub(center);model.scale.setScalar(2.05/Math.max(size.x,size.y,size.z));scene.add(model);camera.position.set(0,.25,3.5);controls.target.set(0,0,0);controls.update();paint();window.ReactNativeWebView?.postMessage(JSON.stringify({type:'ready'}))},undefined,error=>window.ReactNativeWebView?.postMessage(JSON.stringify({type:'error',message:String(error)})));
       function resize(){camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)}addEventListener('resize',resize);function animate(){requestAnimationFrame(animate);controls.update();renderer.render(scene,camera)}animate();
     </script></div></body></html>`;
   }, [modelUri]);
 
   useEffect(() => {
     if (!ready) return;
-    webView.current?.injectJavaScript(`window.setSelectedMuscle && window.setSelectedMuscle(${JSON.stringify(selectedMuscleId)}); true;`);
-  }, [selectedMuscleId, ready]);
+    webView.current?.injectJavaScript(`window.setSelectedMuscle && window.setSelectedMuscle(${JSON.stringify(selectedMuscleId)}, ${JSON.stringify(selectedMeshName)}); true;`);
+  }, [selectedMuscleId, selectedMeshName, ready]);
 
   useEffect(() => {
     if (!ready) return;
@@ -115,13 +126,21 @@ export function Anatomy3DViewer({
     webView.current?.injectJavaScript(`window.setAnatomyFilters && window.setAnatomyFilters(${JSON.stringify(depth)}, ${JSON.stringify(side)}, ${JSON.stringify(anatomyType)}); true;`);
   }, [depth, side, anatomyType, ready]);
 
+  useEffect(() => {
+    if (!ready) return;
+    webView.current?.injectJavaScript(`window.setTendonExposure && window.setTendonExposure(${JSON.stringify(volumeByTendon)}, ${JSON.stringify(selectedTendonName)}); true;`);
+  }, [volumeByTendon, selectedTendonName, ready]);
+
   const handleMessage = (event: WebViewMessageEvent) => {
     try {
-      const message = JSON.parse(event.nativeEvent.data) as { type?: string; muscleId?: string | null; structureName?: string };
+      const message = JSON.parse(event.nativeEvent.data) as { type?: string; muscleId?: string | null; meshName?: string | null; structureName?: string; structureType?: string; selectedTendonName?: string | null };
       if (message.type === "ready") { setReady(true); setLoading(false); }
       if (message.type === "select") {
         setSelectedStructure(message.structureName ?? "");
         onMuscleSelected(message.muscleId ?? null);
+        onMeshSelected?.(message.meshName ?? null);
+        if (message.structureType === "tendon") onTendonSelected?.(message.selectedTendonName ?? null);
+        else onTendonSelected?.(null);
       }
       if (message.type === "error") { setError(true); setLoading(false); }
     } catch {

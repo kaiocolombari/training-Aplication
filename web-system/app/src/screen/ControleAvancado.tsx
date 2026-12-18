@@ -399,6 +399,11 @@ export function ControleEstatistico({
         [modo, categoria, busca],
     );
     const detalhe = ferramentas.find(item => item.id === selecionada);
+    // Mantem o portal no body para que position: fixed use a viewport, sem perder o tema.
+    const theme = typeof document !== "undefined"
+        ? document.querySelector<HTMLElement>(".painel-theme")?.dataset.theme ?? "light"
+        : "light";
+    const portalRoot = typeof document !== "undefined" ? document.body : null;
     const ficha = fichaQuery.data;
     const resultadoDetalhe = useMemo(
         () => detalhe && ficha && !ciclosQuery.isLoading
@@ -1022,9 +1027,10 @@ export function ControleEstatistico({
                 )}
             </section>
 
-            {detalhe && typeof document !== "undefined" && createPortal((
+            {detalhe && portalRoot && createPortal((
                 <div
-                    className="ui-modal-backdrop fixed inset-0 z-[80] flex items-center justify-center bg-[var(--overlay)] p-2 sm:p-5"
+                    className="painel-theme ui-modal-backdrop fixed inset-0 z-[80] flex items-center justify-center bg-[var(--overlay)] p-2 sm:p-5"
+                    data-theme={theme}
                     role="presentation"
                     onMouseDown={event => {
                         if (event.target === event.currentTarget) setSelecionada(null);
@@ -1145,7 +1151,7 @@ export function ControleEstatistico({
                     </div>
                 </section>
                 </div>
-            ), document.body)}
+            ), portalRoot)}
 
             {modo === "estatistico" && (
                 <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5">

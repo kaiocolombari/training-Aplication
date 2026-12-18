@@ -5,7 +5,7 @@ import {
   Cloud, Dumbbell, FileChartColumnIncreasing,
   HeartPulse, LayoutDashboard, Library, LockKeyhole, LogOut,
   RefreshCw, Search, Settings2, ShieldCheck, SlidersHorizontal, Sparkles,
-  Users, X,
+  Users, X, Smartphone, PanelsTopLeft,
 } from "lucide-react";
 import { desktopApi, type AppLogEntry, type ApiResource, type Bootstrap, type LocalOperation, type LocalStatus, type SyncChangePage, type SyncCursor } from "../shared/api/desktopApi";
 import { AthleteHistory, PerformanceWorkbench, PeriodizationWorkbench } from "../features/athletes/AdvancedModules";
@@ -19,14 +19,18 @@ import { LibraryView } from "../features/library/LibraryView";
 import { Settings } from "../features/settings/Settings";
 import { OutboxPanel } from "../features/sync/OutboxPanel";
 import { Avatar } from "../shared/components/Avatar";
+import { StudentPreview } from "../features/student-preview/StudentPreview";
+const WebConsole = lazy(() => import("../features/web-console/WebConsole"));
 const Overview = lazy(() => import("../features/dashboard/Overview").then((module) => ({ default: module.Overview })));
 import "./App.css";
 
 const navItems: { id: ViewId; label: string; group: string; icon: typeof LayoutDashboard }[] = [
   { id: "overview", label: "Visão geral", group: "Workspace", icon: LayoutDashboard },
   { id: "athletes", label: "Atletas", group: "Workspace", icon: Users },
+  { id: "student-preview", label: "Visão do aluno", group: "Workspace", icon: Smartphone },
   { id: "training", label: "Training studio", group: "Operação", icon: Dumbbell },
   { id: "assessment", label: "Assessment studio", group: "Operação", icon: HeartPulse },
+  { id: "web-console", label: "Gestão completa", group: "Operação", icon: PanelsTopLeft },
   { id: "intelligence", label: "Fitness intelligence", group: "Inteligência", icon: FileChartColumnIncreasing },
   { id: "library", label: "Biblioteca", group: "Inteligência", icon: Library },
   { id: "anatomy", label: "Anatomia 3D", group: "Inteligência", icon: Activity },
@@ -35,6 +39,8 @@ const navItems: { id: ViewId; label: string; group: string; icon: typeof LayoutD
 const viewMeta: Record<ViewId, { eyebrow: string; title: string; description: string }> = {
   overview: { eyebrow: "PERFORMANCE WORKSPACE", title: "Visão geral", description: "Uma leitura integrada da operação, do treinamento e da evolução dos atletas." },
   athletes: { eyebrow: "ATHLETE WORKSPACE", title: "Atletas", description: "Contexto individual, histórico e acompanhamento em um só lugar." },
+  "student-preview": { eyebrow: "MOBILE EXPERIENCE", title: "Visão do aluno", description: "Visualize a experiência do aplicativo usando a ficha e os dados do aluno selecionado." },
+  "web-console": { eyebrow: "COMPLETE MANAGEMENT", title: "Gestão completa", description: "Todas as áreas do sistema web integradas ao ambiente desktop." },
   training: { eyebrow: "TRAINING STUDIO", title: "Planejamento de treinamento", description: "Prescrição, periodização e distribuição de volume com visão de ciclo." },
   assessment: { eyebrow: "ASSESSMENT STUDIO", title: "Avaliações físicas", description: "Registros, comparações e acompanhamento da evolução corporal." },
   intelligence: { eyebrow: "FITNESS INTELLIGENCE", title: "Inteligência de performance", description: "Indicadores observáveis e tendências construídas a partir dos dados do GGP." },
@@ -305,8 +311,45 @@ function App() {
     `${student.nomeCompleto} ${student.email}`.toLowerCase().includes(search.toLowerCase())
   ), [students, search]);
 
+  const handleConsoleStudentSelected = useCallback((studentId: string) => {
+    const student = students.find((item) => item.id === studentId);
+    if (student) setSelectedStudent(student);
+  }, [students]);
+
+  useEffect(() => {
+    const handleDesktopLogout = () => {
+      setSession(null);
+      setApiHealthy(false);
+      setResourceSource("empty");
+      setStudents([]);
+      setExercises([]);
+      setMuscles([]);
+      setAssessments([]);
+      setPeriodizations([]);
+      setWorkouts([]);
+      setSelectedStudent(null);
+      setLocalOperations([]);
+      setLocalStatus(null);
+      setShowConnect(true);
+      setView("overview");
+    };
+    window.addEventListener("ggp:desktop-logout", handleDesktopLogout);
+    return () => window.removeEventListener("ggp:desktop-logout", handleDesktopLogout);
+  }, []);
+
   const page = viewMeta[view];
   const demoMode = false;
+
+  if (view === "web-console" && session) {
+    return <Suspense fallback={<div className="app-shell"><main className="content-scroll"><div className="panel empty-state">Carregando o sistema web completo…</div></main></div>}>
+      <WebConsole
+        apiBaseUrl={apiBaseUrl}
+        selectedStudentId={selectedStudent?.id ?? null}
+        onStudentSelected={handleConsoleStudentSelected}
+        onExit={() => setView("overview")}
+      />
+    </Suspense>;
+  }
 
   return <div className="app-shell">
     <aside className="sidebar">
@@ -368,6 +411,8 @@ function App() {
 
         {view === "overview" && <Suspense fallback={<div className="panel empty-state">Carregando dashboard...</div>}><Overview students={students} exercises={exercises} onNavigate={setView} onSelect={(student) => { setSelectedStudent(student); setView("athletes"); }} demoMode={demoMode} /></Suspense>}
         {view === "athletes" && <><Athletes students={filteredStudents} search={search} setSearch={setSearch} selected={selectedStudent} onSelect={setSelectedStudent} assessments={assessments} periodizations={periodizations} muscles={muscles} /><AthleteHistory student={selectedStudent} session={session} assessments={assessments} workouts={workouts} /></>}
+        {view === "student-preview" && <StudentPreview student={selectedStudent} session={session} />}
+        {view === "web-console" && <div className="panel empty-state"><h3>Entre para abrir a gestão completa</h3><p>O console web integrado usa a mesma sessão profissional protegida do GGP Studio.</p><button className="button button-primary" onClick={() => setShowConnect(true)}>Conectar à API</button></div>}
         {view === "training" && <><Training exercises={exercises} muscles={muscles} students={students} selectedStudent={selectedStudent} setSelectedStudent={setSelectedStudent} session={session} onCreated={refresh} /><PeriodizationCreator selectedStudent={selectedStudent} session={session} onCreated={() => { void refresh(); if (selectedStudent) void refreshStudent(selectedStudent); }} /><PeriodizationWorkbench student={selectedStudent} session={session} plans={periodizations} workouts={workouts} muscles={muscles} onRefresh={() => { if (selectedStudent) void refreshStudent(selectedStudent); }} /><PerformanceWorkbench student={selectedStudent} session={session} workouts={workouts} plans={periodizations} /><WorkoutList workouts={workouts} /></>}
         {view === "assessment" && <><Assessment assessments={assessments} selectedStudent={selectedStudent} students={students} session={session} onCreated={() => { if (selectedStudent) void refreshStudent(selectedStudent); void desktopApi.localOperations().then(setLocalOperations); void desktopApi.localStatus().then(setLocalStatus); }} onSelectStudent={setSelectedStudent} /><AssessmentSpecialists student={selectedStudent} session={session} assessments={assessments} /><AthleteHistory student={selectedStudent} session={session} assessments={assessments} workouts={workouts} /></>}
         {view === "intelligence" && <><Intelligence students={students} exercises={exercises} demoMode={demoMode} session={session} /><PerformanceWorkbench student={selectedStudent} session={session} workouts={workouts} plans={periodizations} /></>}

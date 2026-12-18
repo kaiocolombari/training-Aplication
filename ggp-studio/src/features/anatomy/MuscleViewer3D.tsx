@@ -8,7 +8,7 @@ export type Mode = "selection" | "exercise-volume" | "set-volume" | "coverage";
 export type AnatomyType = "muscles" | "tendons";
 type MuscleDepth = "superficial" | "deep" | "all";
 type BodySide = "both" | "left" | "right";
-type Props = { selectedMuscleId: string | null; onMuscleSelected: (id: string | null) => void; coveredMuscleIds: string[]; volumeByMuscle: Record<string, number>; mode: Mode; anatomyType?: AnatomyType; showSynergists?: boolean; onToggleSynergists?: () => void };
+type Props = { selectedMuscleId: string | null; onMuscleSelected: (id: string | null) => void; selectedMeshName?: string | null; onMeshSelected?: (name: string | null) => void; coveredMuscleIds: string[]; volumeByMuscle: Record<string, number>; mode: Mode; anatomyType?: AnatomyType; showSynergists?: boolean; onToggleSynergists?: () => void; selectedTendonName?: string | null; onTendonSelected?: (name: string | null) => void; volumeByTendon?: Record<string, number> };
 const MODEL_URL = `${import.meta.env.BASE_URL}ecorche/ecorche.meshopt.glb`;
 const BACKGROUND = "#26352F";
 
@@ -19,28 +19,19 @@ function isFascia(mesh: Mesh) { const name = structureName(mesh).toLowerCase(); 
 function isMuscle(mesh: Mesh) { return ["deep muscles", "superficial muscles"].includes(structureLayer(mesh)) && !isTendon(mesh) && !isFascia(mesh) && !structureName(mesh).toLowerCase().includes("retinaculum"); }
 function groupFor(mesh: Mesh) { return muscleGroupFromMeshName(structureName(mesh), String(mesh.userData.group ?? "")); }
 
-function makeTendonMaterial(source: Material, hasVertexColors: boolean) {
+function makeTendonMaterial(source: Material) {
   const material = source.clone() as MeshStandardMaterial;
   material.color.set("#F1D6A7");
-  material.vertexColors = hasVertexColors;
-  material.onBeforeCompile = shader => {
-    shader.fragmentShader = shader.fragmentShader.replace("#include <color_fragment>", `#include <color_fragment>
-      #ifdef USE_COLOR
-        float tendonSignal = vColor.g / max(vColor.r, 0.001);
-        if (tendonSignal < 0.55 || vColor.g < 0.04) discard;
-      #else
-        discard;
-      #endif`);
-  };
-  material.customProgramCacheKey = () => "ecorche-tendinous-vertex-mask-v1";
+  material.map = null;
+  material.vertexColors = false;
   return material;
 }
 
-function Model({ selectedMuscleId, onMuscleSelected, coveredMuscleIds, volumeByMuscle, mode, anatomyType = "muscles", depth, side, onStructureSelected }: Props & { depth: MuscleDepth; side: BodySide; onStructureSelected: (name: string) => void }) {
+function Model({ selectedMuscleId, onMuscleSelected, selectedMeshName, onMeshSelected, coveredMuscleIds, volumeByMuscle, mode, anatomyType = "muscles", depth, side, onStructureSelected, selectedTendonName, onTendonSelected, volumeByTendon = {} }: Props & { depth: MuscleDepth; side: BodySide; onStructureSelected: (name: string) => void }) {
   const { scene } = useGLTF(MODEL_URL, true, true);
   const [hovered, setHovered] = useState<string | null>(null);
   const covered = useMemo(() => new Set(coveredMuscleIds), [coveredMuscleIds]);
-  const max = useMemo(() => Math.max(0, ...Object.values(volumeByMuscle)), [volumeByMuscle]);
+  const max = mode === "set-volume" ? 40 : 12;
   const model = useMemo(() => {
     const clone = scene.clone(true);
     clone.traverse(object => {
@@ -48,16 +39,17 @@ function Model({ selectedMuscleId, onMuscleSelected, coveredMuscleIds, volumeByM
       const layer = String(object.userData.layer ?? "");
       object.visible = isMuscle(object) && layer === "superficial muscles";
       const sourceMaterials = Array.isArray(object.material) ? object.material : [object.material];
-      const hasVertexColors = Boolean(object.geometry.getAttribute("color"));
       const muscleMaterials = sourceMaterials.map(source => {
         const material = source.clone() as MeshStandardMaterial;
-        material.color.set("#ffffff");
-        material.vertexColors = hasVertexColors;
+        material.color.set("#D9DEE6");
+        // Ignore the source vertex paint: the map owns the white/red/blue palette.
+        material.vertexColors = false;
+        material.map = null;
         material.emissive.set("#000000");
         material.emissiveIntensity = 0;
         return material;
       });
-      const tendonMaterials = sourceMaterials.map(source => makeTendonMaterial(source, hasVertexColors));
+      const tendonMaterials = sourceMaterials.map(source => makeTendonMaterial(source));
       object.userData.__ecorcheMuscleMaterials = muscleMaterials;
       object.userData.__ecorcheTendonMaterials = tendonMaterials;
       object.castShadow = true;
@@ -85,12 +77,20 @@ function Model({ selectedMuscleId, onMuscleSelected, coveredMuscleIds, volumeByM
       const tendonMaterials = object.userData.__ecorcheTendonMaterials as MeshStandardMaterial[];
       const useTendonView = anatomyType === "tendons";
       object.visible = sideVisible && (useTendonView ? tendon || fascia || (muscle && depthVisible) : muscle && depthVisible);
-      const activeMaterials = useTendonView && !tendon && !fascia ? tendonMaterials : muscleMaterials;
+      const activeMaterials = useTendonView && (tendon || fascia) ? tendonMaterials : muscleMaterials;
       object.material = Array.isArray(object.material) ? activeMaterials : activeMaterials[0];
       if (useTendonView) {
+        const name = structureName(object);
+        const value = volumeByTendon[name] ?? 0;
+        const maxTendon = 360;
+        const ratio = maxTendon > 0 ? Math.min(1, value / maxTendon) : 0;
+        const surface = new Color("#D9DEE6").lerp(new Color("#EFA9A1"), Math.min(1, ratio * 1.4));
+        if (ratio > .55) surface.lerp(new Color("#B51224"), (ratio - .55) / .45);
+        const selectedTendon = name === selectedTendonName;
         activeMaterials.forEach(material => {
-          material.emissive.set(tendon ? "#9A6A25" : "#000000");
-          material.emissiveIntensity = tendon ? .12 : 0;
+          material.color.copy(selectedTendon ? new Color("#2563EB") : tendon || fascia ? surface : new Color("#C9CFD5"));
+          material.emissive.set(selectedTendon ? "#1746A5" : tendon || fascia ? "#650A16" : "#000000");
+          material.emissiveIntensity = selectedTendon ? .16 : tendon || fascia ? .04 + ratio * .12 : 0;
           material.transparent = false;
           material.opacity = 1;
           material.depthWrite = true;
@@ -99,19 +99,24 @@ function Model({ selectedMuscleId, onMuscleSelected, coveredMuscleIds, volumeByM
       }
 
       const value = group ? volumeByMuscle[group] ?? 0 : 0;
-      const selected = group === selectedMuscleId;
+      const selected = selectedMeshName ? structureName(object) === selectedMeshName : group === selectedMuscleId;
       const isCovered = Boolean(group && covered.has(group));
-      let emissive = "#000000";
+      let surface = new Color("#D9DEE6");
+      let emissive = new Color("#000000");
       let intensity = 0;
-      if (object.name === hovered) { emissive = "#93C5FD"; intensity = .24; }
-      else if (mode === "selection" && selected) { emissive = "#2563EB"; intensity = .2; }
-      else if (mode === "coverage" && isCovered) { emissive = "#BBF7D0"; intensity = .22; }
-      else if (mode === "selection" && isCovered) { emissive = "#BBF7D0"; intensity = .08; }
+      if (object.name === hovered) { surface.set("#A9D2FF"); emissive.set("#2563EB"); intensity = .12; }
+      else if (selected) { surface.set("#2563EB"); emissive.set("#1746A5"); intensity = .16; }
+      else if (mode === "coverage" && isCovered) { surface.set("#BBF7D0"); emissive.set("#39845A"); intensity = .08; }
+      else if (mode === "selection" && isCovered) { surface.set("#E2F3E8"); }
       else if ((mode === "exercise-volume" || mode === "set-volume") && value > 0 && max > 0) {
-        emissive = new Color("#FECACA").lerp(new Color("#991B1B"), .18 + value / max * .82).getStyle(); intensity = .34;
+        const ratio = Math.min(1, value / max);
+        surface.lerp(new Color("#EFA9A1"), Math.min(1, ratio * 1.4));
+        if (ratio > .55) surface.lerp(new Color("#B51224"), (ratio - .55) / .45);
+        emissive.set("#650A16"); intensity = .08 + value / max * .12;
       }
       const fadeOuterLayer = depth === "all" && layer === "superficial muscles";
       activeMaterials.forEach(material => {
+        material.color.copy(surface);
         material.emissive.set(emissive);
         material.emissiveIntensity = intensity;
         material.transparent = fadeOuterLayer;
@@ -119,7 +124,7 @@ function Model({ selectedMuscleId, onMuscleSelected, coveredMuscleIds, volumeByM
         material.depthWrite = !fadeOuterLayer;
       });
     });
-  }, [model, hovered, selectedMuscleId, covered, volumeByMuscle, max, mode, anatomyType, depth, side]);
+  }, [model, hovered, selectedMuscleId, selectedMeshName, covered, volumeByMuscle, volumeByTendon, selectedTendonName, max, mode, anatomyType, depth, side]);
   useEffect(() => () => { document.body.style.cursor = ""; }, []);
   const pointerOver = (event: ThreeEvent<PointerEvent>) => {
     if (!(event.object instanceof Mesh) || (!isMuscle(event.object) && !isTendon(event.object) && !isFascia(event.object))) return;
@@ -130,8 +135,19 @@ function Model({ selectedMuscleId, onMuscleSelected, coveredMuscleIds, volumeByM
     event.stopPropagation();
     if (!(event.object instanceof Mesh)) return;
     onStructureSelected(structureName(event.object));
+    if (isTendon(event.object) || isFascia(event.object)) {
+      onMeshSelected?.(null);
+      onMuscleSelected(null);
+      onTendonSelected?.(selectedTendonName === structureName(event.object) ? null : structureName(event.object));
+      return;
+    }
+    onTendonSelected?.(null);
     const id = groupFor(event.object);
-    if (id) onMuscleSelected(selectedMuscleId === id ? null : id);
+    if (id) {
+      const sameMesh = selectedMeshName === structureName(event.object);
+      onMeshSelected?.(sameMesh ? null : structureName(event.object));
+      onMuscleSelected(sameMesh ? null : id);
+    }
   };
   return <primitive object={model} onPointerOver={pointerOver} onPointerOut={pointerOut} onClick={click} />;
 }
@@ -153,7 +169,7 @@ export default function MuscleViewer3D(props: Props) {
       <OrbitControls makeDefault enableDamping dampingFactor={.08} enablePan={false} minDistance={1.5} maxDistance={5.5} minPolarAngle={.12} maxPolarAngle={Math.PI - .12} rotateSpeed={.7} zoomSpeed={.55} />
     </Canvas>
     {selectedStructure && <div className="muscle-viewer-selected-structure">{selectedStructure}</div>}
-    <div className="muscle-viewer-hint">Arraste para girar · {props.anatomyType === "tendons" ? "tendão calcâneo e regiões aponeuróticas" : "selecione uma estrutura muscular"}</div>
+    <div className="muscle-viewer-hint">Arraste para girar · {props.anatomyType === "tendons" ? "modelo em cinza · Aquiles e fáscias nomeadas em dourado" : "selecione uma estrutura muscular"}</div>
   </div>;
 }
 

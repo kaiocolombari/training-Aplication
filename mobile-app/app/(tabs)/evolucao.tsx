@@ -27,7 +27,13 @@ export default function EvolutionScreen() {
   const weightDifference = weightHistory.length > 1 && latestWeight && firstWeight
     ? latestWeight.peso! - firstWeight.peso!
     : null;
-  const completedSessions = data.executions.filter((item) => item.fim).length;
+  const completedSessions = data.executions.filter((item) => {
+    if (!item.fim || item.statusRegistro === "concluida_sem_registro") return false;
+    if ((item.duracaoRealCardioSegundos ?? 0) > 0) return true;
+    return item.exercicios.some(exercise => exercise.series.some(set =>
+      set.concluida && (!set.usouPrescricao || set.prescricaoConfirmada === true) && (set.carga > 0 || set.repeticoes > 0),
+    ));
+  }).length;
   const recentWeights = weightHistory.slice(-6);
   const weightValues = recentWeights.map((item) => item.peso!);
   const minWeight = weightValues.length ? Math.min(...weightValues) : 0;
@@ -36,9 +42,9 @@ export default function EvolutionScreen() {
 
   const strengthByExercise = new Map<string, { first: number; latest: number; date: string }>();
   for (const execution of data.executions) {
-    if (!execution.fim) continue;
+    if (!execution.fim || execution.statusRegistro === "concluida_sem_registro") continue;
     for (const exercise of execution.exercicios) {
-      const loads = exercise.series.filter((set) => set.concluida && set.carga > 0).map((set) => set.carga);
+      const loads = exercise.series.filter((set) => set.concluida && (!set.usouPrescricao || set.prescricaoConfirmada === true) && set.carga > 0).map((set) => set.carga);
       if (!loads.length) continue;
       const bestLoad = Math.max(...loads);
       const current = strengthByExercise.get(exercise.nome);
@@ -94,7 +100,7 @@ export default function EvolutionScreen() {
           <View className="mt-6 flex-row items-center justify-between"><Tag tone="lime">{avaliacoesIndisponiveis ? "AVALIAÇÕES INDISPONÍVEIS" : `${weightHistory.length} AVALIAÇÕES`}</Tag><View className="flex-row items-center gap-1"><CalendarDays color="#858A82" size={13} /><Text className="text-[10px] font-semibold text-muted">{latestWeight ? new Date(latestWeight.realizadaEm).toLocaleDateString("pt-BR") : avaliacoesIndisponiveis ? "Data indisponível" : "Sem registros"}</Text></View></View>
           <View className="mt-3 flex-row gap-3">
             <MetricCard label="Peso atual" value={latestWeight?.peso != null ? formatWeight(latestWeight.peso) : "—"} unit={latestWeight?.peso != null ? "kg" : undefined} caption={weightDifference === null ? "Sem comparação" : `${weightDifference > 0 ? "+" : ""}${formatWeight(weightDifference)} kg no período`} />
-            <MetricCard label="Treinos concluídos" value={execucoesIndisponiveis ? "—" : String(completedSessions)} caption={execucoesIndisponiveis ? "Histórico indisponível" : "Sessões sincronizadas"} />
+            <MetricCard label="Execuções registradas" value={execucoesIndisponiveis ? "—" : String(completedSessions)} caption={execucoesIndisponiveis ? "Histórico indisponível" : "Sessões com dados reais enviados"} />
           </View>
 
           {avaliacoesIndisponiveis ? <DataUnavailableNotice title="Calendário de avaliações indisponível" detail="Não foi possível consultar o histórico de avaliações." /> : <AssessmentCalendar evaluations={data.evaluations} />}

@@ -33,8 +33,10 @@ import ControleVolumeTreino from "./ControleVolumeTreino";
 import { ControleEstatistico } from "./ControleAvancado";
 import ChatAlunoConversa from "../components/ChatAlunoConversa";
 import AssessmentScheduleCalendar from "../components/AssessmentScheduleCalendar";
+import EvolucaoExecucoes from "../components/EvolucaoExecucoes";
 import ChecklistAluno from "../components/ChecklistAluno";
 import { comunicacaoService } from "../service/comunicacaoService";
+import { execucaoTreinoService } from "../service/execucaoTreinoService";
 import { treinoGrupoMuscularService } from "../service/treinoGrupoMuscularService";
 import {
     findMuscleGroupContributions,
@@ -84,6 +86,15 @@ function dataPt(data?: string | null) {
 function dataHoraPt(data: string) {
     const parsed = new Date(/^\d{4}-\d{2}-\d{2}$/.test(data) ? `${data}T12:00:00` : data);
     return Number.isNaN(parsed.getTime()) ? "Data indisponível" : parsed.toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" });
+}
+
+function repeticoesNumericas(value: unknown): number | null {
+    if (typeof value === "number" && Number.isFinite(value)) return Math.max(0, value);
+    const text = String(value ?? "").trim();
+    const range = text.match(/(\d+)\s*[-–]\s*(\d+)/);
+    if (range) return (Number(range[1]) + Number(range[2])) / 2;
+    const match = text.match(/\d+/);
+    return match ? Number(match[0]) : null;
 }
 
 function Vazio({ titulo, descricao }: { titulo: string; descricao: string }) {
@@ -219,8 +230,10 @@ export default function ControleAluno({
     const [historicoDe, setHistoricoDe] = useState("");
     const [historicoAte, setHistoricoAte] = useState("");
     const [musculoSelecionado, setMusculoSelecionado] = useState<string | null>(null);
+    const [malhaMuscularSelecionada, setMalhaMuscularSelecionada] = useState<string | null>(null);
     const [modoMapaMuscular, setModoMapaMuscular] = useState<"selection" | "exercise-volume" | "set-volume" | "coverage">("selection");
     const [tipoAnatomia, setTipoAnatomia] = useState<"musculos" | "tendoes">("musculos");
+    const [estruturaTendineaSelecionada, setEstruturaTendineaSelecionada] = useState<string | null>(null);
     const [mostrarSinergistas, setMostrarSinergistas] = useState(false);
     const [classificacoesManuais, setClassificacoesManuais] = useState<Record<string, string>>({});
     const [classificacoesCarregadasPara, setClassificacoesCarregadasPara] = useState<string | null>(null);
@@ -245,6 +258,7 @@ export default function ControleAluno({
         setHistoricoDe("");
         setHistoricoAte("");
         setMusculoSelecionado("esterocostal");
+        setMalhaMuscularSelecionada(null);
         setModoMapaMuscular("selection");
         setTipoAnatomia("musculos");
         setClassificacoesCarregadasPara(null);
@@ -276,6 +290,16 @@ export default function ControleAluno({
         () => ficha.treino.filter(t => t.nome.trim() || t.exercicios.some(e => e.exercicio.trim())),
         [ficha.treino],
     );
+    const idsTreinosHistoricos = useMemo(() => Array.from(new Set([
+        ...treinos.map(treino => treino.id),
+        ...ficha.periodizacao.semanas.flatMap(semana => semana.dias.flatMap(dia => dia.treinoIds)),
+    ].filter(Boolean))), [treinos, ficha.periodizacao.semanas]);
+    const execucoesTreinoQuery = useQuery({
+        queryKey: ["aluno", "evolucao-execucoes", aluno.id, idsTreinosHistoricos.join("|")],
+        queryFn: async () => (await Promise.all(idsTreinosHistoricos.map(treinoId => execucaoTreinoService.listar(treinoId)))).flat(),
+        enabled: abasAbertas.includes("evolucao") && idsTreinosHistoricos.length > 0,
+        staleTime: 30_000,
+    });
     const exercicios = treinos.flatMap(t => t.exercicios.filter(e => e.exercicio.trim()));
     const gruposMuscularesQuery = useQuery({
         queryKey: ["aluno", "mapa-muscular", aluno.id, treinos.map(treino => treino.id).join("|")],
@@ -722,6 +746,15 @@ export default function ControleAluno({
                     Comparações cronológicas, preservando método, data e origem da medição.
                 </p>
             </div>
+            <EvolucaoExecucoes
+                key={aluno.id}
+                execucoes={execucoesTreinoQuery.data ?? []}
+                treinos={treinos}
+                semanas={ficha.periodizacao.semanas}
+                isLoading={execucoesTreinoQuery.isLoading}
+                error={execucoesTreinoQuery.isError}
+                onRetry={() => void execucoesTreinoQuery.refetch()}
+            />
             <AssessmentScheduleCalendar alunoId={aluno.id} avaliacoes={avaliacoes} />
             {avaliacoes.length ? (
                 <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)]">
@@ -928,15 +961,36 @@ export default function ControleAluno({
         };
     }).filter(item => item.associado);
     const quantidadeTreinosAssociados = treinosDoMusculo.length;
+    const linksTendineos: Record<string, Array<{ id: string; factor: number }>> = {
+        "calcaneal tendon": [{ id: "panturrilhas", factor: 1 }],
+        "iliotibial tract": [{ id: "gluteoMaximo", factor: .65 }],
+        "posterior layer of thoracolumbar fascia": [{ id: "costasUpper", factor: .35 }, { id: "costasLower", factor: .35 }, { id: "lombar", factor: .3 }],
+        "linea alba": [{ id: "abdomen", factor: .5 }],
+    };
+    const nomesEstruturasTendineas = ["Left calcaneal tendon", "Right calcaneal tendon", "Left iliotibial tract", "Right iliotibial tract", "Left posterior layer of thoracolumbar fascia", "Right posterior layer of thoracolumbar fascia", "Linea alba"];
+    const chaveTendinea = (name: string) => Object.keys(linksTendineos).find(key => name.toLowerCase().includes(key)) ?? "";
+    const volumePorEstruturaTendinea = Object.fromEntries(nomesEstruturasTendineas.map(name => {
+        const links = linksTendineos[chaveTendinea(name)] ?? [];
+        const exposure = treinos.reduce((total, treino) => total + treino.exercicios.reduce((subtotal, exercicio) => {
+            const contributions = gruposParaExercicio(treino, exercicio);
+            const repetitions = repeticoesNumericas(exercicio.repeticoes) ?? 1;
+            return subtotal + links.reduce((sum, link) => sum + (contributions.find(group => group.id === link.id)?.factor ?? 0) * link.factor * Math.max(0, Number(exercicio.series) || 0) * repetitions, 0);
+        }, 0), 0);
+        return [name, exposure];
+    }));
+    const estruturaTendineaAtiva = estruturaTendineaSelecionada ?? "Right calcaneal tendon";
+    const linksTendineosAtivos = linksTendineos[chaveTendinea(estruturaTendineaAtiva)] ?? [];
     const exerciciosTendao = treinos.flatMap(treino => treino.exercicios.flatMap(exercicio => {
-        const contribuicao = gruposParaExercicio(treino, exercicio).find(grupo => grupo.id === "panturrilhas");
-        return contribuicao ? [{ treino, exercicio, estimulo: contribuicao.factor }] : [];
+        const contributions = gruposParaExercicio(treino, exercicio);
+        const estimulo = linksTendineosAtivos.reduce((sum, link) => sum + (contributions.find(group => group.id === link.id)?.factor ?? 0) * link.factor, 0);
+        return estimulo > 0 ? [{ treino, exercicio, estimulo }] : [];
     }));
     const treinosTendao = new Set(exerciciosTendao.map(item => item.treino.id)).size;
     const seriesEquivalentesTendao = exerciciosTendao.reduce((total, item) => {
         const series = Number(item.exercicio.series);
         return total + (Number.isFinite(series) ? Math.max(0, series) * item.estimulo : 0);
     }, 0);
+    const repeticoesEquivalentesTendao = exerciciosTendao.reduce((total, item) => total + (Number(item.exercicio.series) || 0) * (repeticoesNumericas(item.exercicio.repeticoes) ?? 1) * item.estimulo, 0);
     const volumeVisivel = {
         exercicios: mostrarSinergistas
             ? { ...volumeMuscular.focal.exercicios, ...Object.fromEntries(Object.entries(volumeMuscular.sinergista.exercicios).map(([id, valor]) => [id, (volumeMuscular.focal.exercicios[id] ?? 0) + valor])) }
@@ -955,7 +1009,7 @@ export default function ControleAluno({
             <div className="grid items-start gap-4 xl:grid-cols-[minmax(0,1.1fr)_minmax(320px,.9fr)]">
                 <section className="space-y-3 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-3 sm:p-4">
                     <div className="flex flex-wrap gap-2" aria-label="Camada anatômica">
-                        {([["musculos", "Músculos"], ["tendoes", "Tendões / aponeuroses"]] as const).map(([value, label]) => <button key={value} type="button" onClick={() => { setTipoAnatomia(value); setMusculoSelecionado(null); }} aria-pressed={tipoAnatomia === value} className={`rounded-full border px-3 py-2 text-[9px] font-semibold transition ${tipoAnatomia === value ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]" : "border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--text-secondary)] hover:border-[var(--accent)]"}`}>{label}</button>)}
+                        {([["musculos", "Músculos"], ["tendoes", "Tendões / aponeuroses"]] as const).map(([value, label]) => <button key={value} type="button" onClick={() => { setTipoAnatomia(value); setMusculoSelecionado(null); setMalhaMuscularSelecionada(null); }} aria-pressed={tipoAnatomia === value} className={`rounded-full border px-3 py-2 text-[9px] font-semibold transition ${tipoAnatomia === value ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]" : "border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--text-secondary)] hover:border-[var(--accent)]"}`}>{label}</button>)}
                     </div>
                     {tipoAnatomia === "musculos" && <div className="flex flex-wrap gap-2" aria-label="Filtros do mapa muscular">
                         {([
@@ -970,29 +1024,35 @@ export default function ControleAluno({
                         <MuscleViewer3D
                             selectedMuscleId={musculoSelecionado}
                             onMuscleSelected={setMusculoSelecionado}
+                            selectedMeshName={malhaMuscularSelecionada}
+                            onMeshSelected={setMalhaMuscularSelecionada}
                             coveredMuscleIds={gruposCobertos}
                             volumeByMuscle={modoMapaMuscular === "set-volume" ? volumeVisivel.series : volumeVisivel.exercicios}
                             mode={modoMapaMuscular}
                             anatomyType={tipoAnatomia === "tendoes" ? "tendons" : "muscles"}
+                            selectedTendonName={estruturaTendineaSelecionada}
+                            onTendonSelected={setEstruturaTendineaSelecionada}
+                            volumeByTendon={volumePorEstruturaTendinea}
                             showSynergists={mostrarSinergistas}
                             onToggleSynergists={tipoAnatomia === "musculos" ? () => setMostrarSinergistas(atual => !atual) : undefined}
                         />
                     </Suspense>
                     {tipoAnatomia === "musculos" && <div className="flex flex-wrap items-center gap-3 text-[9px] text-[var(--text-muted)]">
-                        {modoMapaMuscular === "exercise-volume" || modoMapaMuscular === "set-volume" ? <><span>Menor volume</span><span className="h-2.5 w-28 rounded-full bg-gradient-to-r from-red-200 via-red-500 to-red-900" /><span>Maior volume</span></> : <><span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#BBF7D0]" /> Com treino cadastrado</span><span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#2563EB]" /> Selecionado</span></>}
+                        {modoMapaMuscular === "exercise-volume" || modoMapaMuscular === "set-volume" ? <><span>Menor volume</span><span className="h-2.5 w-28 rounded-full bg-gradient-to-r from-[#D9DEE6] via-[#EFA9A1] to-[#B51224]" /><span>Maior volume</span></> : <><span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#BBF7D0]" /> Com treino cadastrado</span><span className="inline-flex items-center gap-1.5"><span className="h-2.5 w-2.5 rounded-full bg-[#2563EB]" /> Selecionado</span></>}
                     </div>}
+                    {tipoAnatomia === "tendoes" && <div className="flex items-center gap-2 text-[9px] text-[var(--text-muted)]"><span>Menor exposição</span><span className="h-2.5 w-28 rounded-full bg-gradient-to-r from-[#D9DEE6] via-[#EFA9A1] to-[#B51224]" /><span>Maior exposição</span><span className="ml-2 h-2.5 w-2.5 rounded-full bg-[#2563EB]" /> Selecionado</div>}
                     {tipoAnatomia === "musculos" && <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-                        {MUSCLE_GROUPS.map(grupo => <button key={grupo.id} type="button" onClick={() => setMusculoSelecionado(atual => atual === grupo.id ? null : grupo.id)} aria-pressed={musculoSelecionado === grupo.id} className={`rounded-xl border px-3 py-2 text-left text-[10px] font-semibold transition ${musculoSelecionado === grupo.id ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]" : gruposCobertos.includes(grupo.id) ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:border-emerald-400" : "border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--text-secondary)] hover:border-[var(--accent)]"}`}><span className="block">{grupo.name}</span><span className="mt-0.5 block text-[8px] font-normal opacity-70">{grupo.region}{modoMapaMuscular === "exercise-volume" ? ` · ${(volumeVisivel.exercicios[grupo.id] ?? 0).toFixed(1)} estímulo` : modoMapaMuscular === "set-volume" ? ` · ${(volumeVisivel.series[grupo.id] ?? 0).toFixed(1)} séries eq.` : ""}</span></button>)}
+                        {MUSCLE_GROUPS.map(grupo => <button key={grupo.id} type="button" onClick={() => { setMusculoSelecionado(atual => atual === grupo.id ? null : grupo.id); setMalhaMuscularSelecionada(null); }} aria-pressed={musculoSelecionado === grupo.id} className={`rounded-xl border px-3 py-2 text-left text-[10px] font-semibold transition ${musculoSelecionado === grupo.id ? "border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--accent-text)]" : gruposCobertos.includes(grupo.id) ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:border-emerald-400" : "border-[var(--border)] bg-[var(--surface-secondary)] text-[var(--text-secondary)] hover:border-[var(--accent)]"}`}><span className="block">{grupo.name}</span><span className="mt-0.5 block text-[8px] font-normal opacity-70">{grupo.region}{modoMapaMuscular === "exercise-volume" ? ` · ${(volumeVisivel.exercicios[grupo.id] ?? 0).toFixed(1)} estímulo` : modoMapaMuscular === "set-volume" ? ` · ${(volumeVisivel.series[grupo.id] ?? 0).toFixed(1)} séries eq.` : ""}</span></button>)}
                     </div>}
                 </section>
                 <section className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 sm:p-5">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] pb-3">
-                        <div><p className="text-[9px] font-bold uppercase tracking-wide text-[var(--text-muted)]">{tipoAnatomia === "tendoes" ? "ESTRUTURA TENDÍNEA" : musculoAtual ? "Região selecionada" : "Visão geral"}</p><h4 className="mt-1 text-[16px] font-semibold text-[var(--text-primary)]">{tipoAnatomia === "tendoes" ? "Tendão calcâneo (Aquiles)" : musculoAtual?.name ?? "Todos os grupos musculares"}</h4></div>
+                        <div><p className="text-[9px] font-bold uppercase tracking-wide text-[var(--text-muted)]">{tipoAnatomia === "tendoes" ? "ESTRUTURA ANATÔMICA" : musculoAtual ? "Região selecionada" : "Visão geral"}</p><h4 className="mt-1 text-[16px] font-semibold text-[var(--text-primary)]">{tipoAnatomia === "tendoes" ? estruturaTendineaSelecionada ?? "Tendão calcâneo · visão geral" : musculoAtual?.name ?? "Todos os grupos musculares"}</h4></div>
                         <div className="flex items-center gap-2"><span className="rounded-full bg-[var(--accent-soft)] px-3 py-1.5 text-[9px] font-bold text-[var(--accent-text)]">{tipoAnatomia === "tendoes" ? `${treinosTendao} treinos` : `${quantidadeTreinosAssociados} treinos`}</span><button type="button" onClick={() => setMusculoSelecionado(null)} disabled={!musculoSelecionado || tipoAnatomia === "tendoes"} className="rounded-lg border border-[var(--border)] px-2.5 py-1.5 text-[9px] font-semibold text-[var(--text-secondary)] disabled:opacity-40">{musculoSelecionado ? "Ver todos" : "Todos"}</button></div>
                     </div>
                     {tipoAnatomia === "tendoes" && <div className="mt-3 grid grid-cols-2 gap-2">
                         <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3"><p className="text-[9px] text-[var(--text-muted)]">Exercícios associados</p><strong className="mt-1 block text-xl text-[var(--text-primary)]">{exerciciosTendao.length}</strong></div>
-                        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3"><p className="text-[9px] text-[var(--text-muted)]">Séries equivalentes</p><strong className="mt-1 block text-xl text-[var(--text-primary)]">{seriesEquivalentesTendao.toFixed(1)}</strong></div>
+                        <div className="rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3"><p className="text-[9px] text-[var(--text-muted)]">Séries eq. · repetições eq.</p><strong className="mt-1 block text-xl text-[var(--text-primary)]">{seriesEquivalentesTendao.toFixed(1)} · {repeticoesEquivalentesTendao.toFixed(0)}</strong></div>
                     </div>}
                     {tipoAnatomia === "tendoes" ? (exerciciosTendao.length ? <div className="mt-3 space-y-2">{exerciciosTendao.map(({ treino, exercicio, estimulo }) => <article key={`${treino.id}-${exercicio.id}`} className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-secondary)] p-3"><div className="min-w-0"><strong className="block text-[10px] text-[var(--text-primary)]">{exercicio.exercicio}</strong><small className="mt-1 block text-[9px] text-[var(--text-muted)]">{treino.nome} · estímulo associado {Math.round(estimulo * 100)}%</small></div><span className="shrink-0 text-[9px] text-[var(--text-muted)]">{exercicio.series || "—"} séries</span></article>)}</div> : <Vazio titulo="Sem exposição associada" descricao="Não foram encontrados exercícios classificados para panturrilhas nesta ficha." />) : gruposMuscularesQuery.isLoading ? <p className="py-6 text-center text-[11px] text-[var(--text-muted)]">Analisando exercícios e classificações...</p> : gruposMuscularesQuery.isError ? <p role="alert" className="py-5 text-[11px] text-[var(--danger)]">Não foi possível carregar os grupos musculares. <button type="button" onClick={() => void gruposMuscularesQuery.refetch()} className="font-bold underline">Tentar novamente</button></p> : treinos.length === 0 ? <Vazio titulo="Nenhum treino cadastrado" descricao="Quando houver prescrições para este aluno, elas serão analisadas e exibidas por região muscular." /> : treinosDoMusculo.length === 0 ? <Vazio titulo="Nenhum exercício encontrado" descricao="Este aluno ainda não possui exercícios associados ao grupo selecionado. Escolha outra região ou veja todos os treinos." /> : <div className="mt-3 space-y-2">{treinosDoMusculo.map(({ treino, automatico, manual, exercicios: exerciciosDoTreino }) => {
                         return <article key={treino.id} className="rounded-xl border border-[var(--accent)]/30 bg-[var(--accent-soft)]/25 p-3">
@@ -1032,7 +1092,7 @@ export default function ControleAluno({
                             })}</ul>
                         </article>;
                     })}</div>}
-                    <p className="mt-3 text-[9px] leading-4 text-[var(--text-muted)]">{tipoAnatomia === "tendoes" ? "A exposição do tendão calcâneo é inferida pela prescrição dos músculos que se inserem nele (principalmente gastrocnêmio e sóleo). Não representa tensão mecânica, carga real ou risco de lesão. O GLB individualiza o Aquiles; outras áreas claras são regiões tendíneas/aponeuróticas aproximadas." : "Ajustes manuais por exercício ficam salvos neste navegador e substituem a identificação automática no cálculo de volume deste aluno."}</p>
+                    <p className="mt-3 text-[9px] leading-4 text-[var(--text-muted)]">{tipoAnatomia === "tendoes" ? "A cor representa exposição estimada a partir de séries × repetições × associação muscular. É uma aproximação da prescrição, não uma medição de tensão mecânica, carga real ou risco de lesão; as relações das fáscias são estimativas." : "Ajustes manuais por exercício ficam salvos neste navegador e substituem a identificação automática no cálculo de volume deste aluno."}</p>
                 </section>
             </div>
         </div>

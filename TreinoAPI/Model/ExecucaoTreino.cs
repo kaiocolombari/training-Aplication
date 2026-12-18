@@ -11,6 +11,7 @@ public sealed class ExecucaoTreino
     public int? DuracaoSegundos { get; set; }
     public int? DuracaoEsperadaMinutos { get; set; }
     public string TipoTreino { get; set; } = "strength";
+    public string StatusRegistro { get; set; } = "registrada";
     public int? DuracaoPlanejadaCardioSegundos { get; set; }
     public int? DuracaoRealCardioSegundos { get; set; }
     public DateTime? RevisadaEm { get; set; }

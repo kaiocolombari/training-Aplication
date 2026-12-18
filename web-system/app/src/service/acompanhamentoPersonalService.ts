@@ -23,6 +23,8 @@ export interface ExecucaoRecebida {
     fim?: string | null;
     duracaoSegundos?: number | null;
     tipoTreino: string;
+    statusRegistro: "registrada" | "concluida_sem_registro";
+    possuiDadosReais: boolean;
     seriesConcluidas: number;
     seriesTotais: number;
     adesaoPercentual: number | null;

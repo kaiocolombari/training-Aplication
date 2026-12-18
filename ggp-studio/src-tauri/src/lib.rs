@@ -21,6 +21,8 @@ pub fn run() {
             commands::auth::logout,
             commands::resources::api_get,
             commands::resources::api_mutate,
+            commands::resources::api_upload,
+            commands::resources::api_download,
             commands::local::get_cached_resource,
             commands::local::local_status,
             commands::local::get_sync_cursor,

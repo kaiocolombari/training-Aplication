@@ -6,28 +6,41 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "scope:web-console-css": "node scripts/scope-web-console-css.cjs",
     "preview": "vite preview",
     "tauri": "tauri",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build"
   },
   "dependencies": {
+    "@microsoft/signalr": "^10.0.11",
     "@react-three/drei": "^10.7.9",
     "@react-three/fiber": "^9.8.2",
+    "@tailwindcss/vite": "^4.3.5",
+    "@tanstack/react-query": "^5.108.8",
     "@tauri-apps/api": "^2",
     "@tauri-apps/plugin-opener": "^2",
     "@types/three": "^0.187.0",
+    "axios": "^1.22.0",
+    "highcharts": "^12.6.2",
+    "highcharts-react-official": "^3.2.4",
     "lucide-react": "^1.88.0",
     "react": "^19.1.0",
+    "react-datepicker": "^9.1.0",
     "react-dom": "^19.1.0",
+    "react-icons": "^5.7.0",
+    "react-router": "^7.18.7",
     "recharts": "^3.11.3",
-    "three": "^0.187.0"
+    "tailwindcss": "^4.3.5",
+    "three": "^0.187.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@tauri-apps/cli": "^2",
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.6",
     "@vitejs/plugin-react": "^6.0.2",
+    "postcss-selector-parser": "^7.2.1",
     "typescript": "~6.0.3",
     "vite": "^8.0.16"
   }
